@@ -50,4 +50,4 @@ dotnet run --project src/EgoBone.Viewer/EgoBone.Viewer.csproj -c Release -- path
 
 Copyright (C) 2026 ZerxZ
 
-Licensed under the **GNU Affero General Public License v3.0 (`AGPL-3.0-or-later`)** — see [LICENSE](LICENSE). See [AGENTS.md](AGENTS.md) for the full architecture and clean-room engineering specification.
+Licensed under the **GNU Affero General Public License v3.0 (`AGPL-3.0-or-later`)** — see [LICENSE](LICENSE). See [AGENTS.md](AGENTS.md) for the full architecture and clean-room engineering specification, and [ROADMAP.md](ROADMAP.md) for the upcoming feature roadmap.

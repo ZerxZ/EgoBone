@@ -77,4 +77,4 @@ dotnet run --project src/EgoBone.Viewer/EgoBone.Viewer.csproj -c Release -- ./wo
 
 Copyright (C) 2026 ZerxZ
 
-本项目采用 **GNU Affero General Public License v3.0（AGPL-3.0-or-later）** 许可证发布，详见 [LICENSE](LICENSE)。完整的架构规范、坐标系约定、多代理协作协议与干净室边界详见 [AGENTS.md](AGENTS.md)。
+本项目采用 **GNU Affero General Public License v3.0（AGPL-3.0-or-later）** 许可证发布，详见 [LICENSE](LICENSE)。完整的架构规范、坐标系约定、多代理协作协议与干净室边界详见 [AGENTS.md](AGENTS.md)；后续功能与版本路线图详见 [ROADMAP.md](ROADMAP.md)。
