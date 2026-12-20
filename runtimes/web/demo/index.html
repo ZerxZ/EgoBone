@@ -1,344 +1,714 @@
 <!doctype html>
-<html lang="zh-CN">
-<head>
+<html lang="en">
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>EgoBone WebGL2 Micro-Runtime — Live Preview</title>
+  <title>EgoBone Studio</title>
+  <base href="/demo/" />
+  <link rel="stylesheet" href="./vendor/spine-player.css" />
   <style>
-    :root {
-      --bg: #0c0e1a;
-      --panel: #15192e;
-      --panel-border: #283058;
-      --accent: #9b7bff;
-      --accent-2: #5ce1e6;
-      --text: #eef1ff;
-      --muted: #98a2c8;
-    }
-    * { box-sizing: border-box; }
-    html, body {
-      margin: 0;
-      height: 100%;
-      background: radial-gradient(circle at 28% 20%, #1d2244 0%, var(--bg) 68%);
-      color: var(--text);
-      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    }
-    .app {
-      display: grid;
-      grid-template-columns: minmax(340px, 1fr) 320px;
-      height: 100vh;
-      gap: 16px;
-      padding: 16px;
-    }
-    @media (max-width: 820px) {
-      .app { grid-template-columns: 1fr; grid-template-rows: 65vh auto; height: auto; }
-    }
-    .stage {
-      position: relative;
+    .setup {
+      max-width: 430px;
+      margin: 12vh auto;
+      padding: 28px;
+      border: 1px solid var(--line);
       border-radius: 16px;
-      border: 1px solid var(--panel-border);
-      background:
-        radial-gradient(circle at 50% 35%, rgba(155, 123, 255, 0.16), transparent 60%),
-        linear-gradient(180deg, rgba(255,255,255,0.03), rgba(0,0,0,0.22));
-      overflow: hidden;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      background: #191c24;
+      line-height: 1.65;
     }
-    .stage::before {
-      content: "";
-      position: absolute;
-      inset: 0;
-      background-image:
-        linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px);
-      background-size: 32px 32px;
-      pointer-events: none;
+    #stage.spine { overflow: hidden; }
+    #stage.spine .spine-player { position: relative; }
+    #core { width: 100%; }
+    .cubism + #modes { z-index: 2; }
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      color-scheme: dark;
+      --a: #87e8d0;
+      --line: #343843;
+      font: 14px/1.45 system-ui;
+      color: #edf0f6;
+      background: #13151c;
+      accent-color: var(--a);
+    }
+    body {
+      margin: 0;
+      height: 100dvh;
+      display: grid;
+      grid-template-columns: 1fr clamp(310px, 27vw, 380px);
+    }
+    main {
+      position: relative;
+      min-width: 0;
+      min-height: 0;
+      background:
+        radial-gradient(#ffffff12 0.8px, transparent 1px) 50% 50%/22px 22px,
+        radial-gradient(ellipse at center, #282d3c, #13151c 85%);
     }
     ego-bone {
+      position: absolute;
+      inset: 0;
+      display: block;
+    }
+    header,
+    footer,
+    label,
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    header,
+    footer,
+    #toast {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #191c24e8;
+      border: 1px solid var(--line);
+      border-radius: 24px;
+      padding: 8px 16px;
+      font-size: 12px;
+      white-space: nowrap;
+      max-width: 95%;
+    }
+    header {
+      top: 18px;
+    }
+    footer {
+      bottom: 16px;
+      pointer-events: none;
+      color: #b1bbcb;
+    }
+    #status {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #fps,
+    output {
+      color: var(--a);
+      font-variant-numeric: tabular-nums;
+    }
+    #toast {
+      top: 72px;
+      color: #a6f5c2;
+      border-color: #337355;
+      background: #173c30;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      z-index: 2;
+    }
+    aside {
+      background: #1c1f28;
+      border-left: 1px solid var(--line);
+      padding: 20px;
+      overflow: auto;
+    }
+    h1 {
+      font-size: 17px;
+      margin: 0;
+      letter-spacing: -0.4px;
+    }
+    h1 span {
+      color: var(--a);
+      font-weight: 450;
+    }
+    h2 {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 1.6px;
+      color: #abb6c9;
+      margin: 22px 0 12px;
+    }
+    button,
+    select {
+      cursor: pointer;
+      border: 1px solid #393e4c;
+      border-radius: 9px;
+      padding: 10px;
+      background: #282c37;
+      color: inherit;
+      font: inherit;
+      font-size: 13px;
+      overflow-wrap: anywhere;
+    }
+    button:hover {
+      background: #343946;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: wait;
+    }
+    button[aria-pressed="true"] {
+      color: var(--a);
+      border-color: #539b92;
+      background: #223d3d;
+    }
+    .primary {
+      color: #122424;
+      background: var(--a);
+      font-weight: 650;
+      border: 0;
+    }
+    .primary:hover {
+      background: #b4ffeb;
+    }
+    nav,
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px;
+      margin: 16px 0;
+    }
+    nav {
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 16px;
+    }
+    nav button {
+      font-size: 12px;
+      padding: 9px 3px;
+    }
+    label {
+      margin-top: 13px;
+      font-size: 13px;
+    }
+    input[type="range"],
+    select,
+    section > button {
+      width: 100%;
+      margin: 8px 0;
+    }
+    input[type="checkbox"] {
+      width: 17px;
+      height: 17px;
+    }
+    #pad {
       position: relative;
+      height: clamp(125px, 24vh, 240px);
+      border: 1px solid #454c5a;
+      border-radius: 12px;
+      background:
+        linear-gradient(90deg, transparent 49.8%, #556071 50%, transparent 50.2%),
+        linear-gradient(transparent 49.6%, #556071 50%, transparent 50.4%),
+        radial-gradient(#39404d 1px, transparent 1px) center/16px 16px,
+        #13161e;
+      touch-action: none;
+      cursor: crosshair;
+    }
+    #dot {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 15px;
+      height: 15px;
+      transform: translate(-50%, -50%);
+      background: var(--a);
+      box-shadow: 0 0 0 5px #87e8d02b;
+      border-radius: 50%;
+      pointer-events: none;
+    }
+    #info,
+    small {
+      font-size: 12px;
+      color: #a5afc0;
+    }
+    @media (max-width: 740px) {
+      body {
+        grid-template-columns: 1fr;
+        grid-template-rows: 52% 48%;
+      }
+      aside {
+        padding: 14px;
+      }
+      footer {
+        display: none;
+      }
+      header {
+        top: 8px;
+      }
+      nav {
+        grid-template-columns: repeat(4, 1fr);
+      }
+    }
+    [hidden] {
+      display: none !important;
+    }
+    #modes {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      width: max-content;
+      max-width: 96%;
+      background: #171b24ec;
+      border: 1px solid var(--line);
+      border-radius: 28px;
+      padding: 4px;
+      gap: 3px;
       z-index: 1;
+    }
+    #modes button {
+      border-radius: 22px;
+      background: transparent;
+      border-color: transparent;
+      padding: 7px 12px;
+      font-size: 12px;
+    }
+    #modes button:hover {
+      background: #303541;
+    }
+    #modes button[aria-pressed="true"] {
+      background: #22423f;
+      border-color: #427c73;
+    }
+    #modes:not([hidden]) ~ header {
+      top: 62px;
+    }
+    #modes:not([hidden]) ~ #toast {
+      top: 124px;
+    }
+    #stage {
+      position: absolute;
+      inset: 62px 0 0;
+    }
+    #stage canvas {
       width: 100%;
       height: 100%;
       display: block;
+      touch-action: none;
     }
-    .badge {
-      position: absolute;
-      top: 12px;
-      left: 12px;
-      z-index: 2;
-      padding: 6px 12px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 600;
-      letter-spacing: 0.02em;
-      background: rgba(12, 14, 26, 0.78);
-      border: 1px solid var(--panel-border);
-      color: var(--accent-2);
-      backdrop-filter: blur(8px);
+    #stage.psd canvas {
+      background: #171920;
+      cursor: grab;
     }
-    .panel {
-      background: var(--panel);
-      border: 1px solid var(--panel-border);
-      border-radius: 16px;
-      padding: 18px;
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-      overflow-y: auto;
+    #stage.psd canvas:active {
+      cursor: grabbing;
     }
-    h1 {
-      margin: 0;
-      font-size: 18px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
+    #stage canvas.checker {
+      background: repeating-conic-gradient(#292d39 0 25%, #222631 0 50%) 0 0 / 28px 28px;
     }
-    .pill {
-      font-size: 11px;
-      padding: 3px 8px;
-      border-radius: 6px;
-      background: rgba(155, 123, 255, 0.18);
-      color: #c8b6ff;
-      border: 1px solid rgba(155, 123, 255, 0.35);
+    #exports {
+      min-width: 0;
+      overflow-wrap: anywhere;
     }
-    .subtitle { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
-    .section {
-      border-top: 1px solid rgba(255,255,255,0.07);
-      padding-top: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .section-title {
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: var(--muted);
-      font-weight: 700;
-    }
-    .control {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
+    .report {
+      white-space: pre-line;
       font-size: 13px;
+      line-height: 1.7;
+      color: var(--a);
     }
-    .control-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
+    .bad {
+      color: #ffaf98;
     }
-    .val {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 12px;
-      color: var(--accent-2);
+    #layers details {
+      border-left: 1px solid var(--line);
+      padding-left: 8px;
     }
-    input[type="range"] {
-      width: 100%;
-      accent-color: var(--accent);
+    #layers summary {
       cursor: pointer;
+      margin: 8px 0;
     }
-    .toggles {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      font-size: 13px;
+    #layers input {
+      vertical-align: middle;
     }
-    label.toggle {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      cursor: pointer;
-    }
-    .stats {
+    .layer {
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
+      align-items: center;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      gap: 4px;
+      margin: 4px 0;
     }
-    .stat {
-      background: rgba(12, 14, 26, 0.55);
-      border: 1px solid rgba(255,255,255,0.06);
-      border-radius: 10px;
-      padding: 8px 10px;
-    }
-    .stat-k { font-size: 11px; color: var(--muted); }
-    .stat-v { font-size: 14px; font-weight: 700; margin-top: 2px; font-family: ui-monospace, monospace; }
-    .btn-row { display: flex; gap: 8px; }
-    button {
-      flex: 1;
-      padding: 8px 10px;
-      border-radius: 10px;
-      border: 1px solid var(--panel-border);
-      background: rgba(155, 123, 255, 0.16);
-      color: var(--text);
-      font-weight: 600;
+    .layer button {
+      padding: 6px;
       font-size: 12px;
-      cursor: pointer;
+      text-align: left;
     }
-    button:hover { background: rgba(155, 123, 255, 0.28); }
+    .layer.muted button {
+      opacity: 0.6;
+    }
+    @media (max-width: 860px) {
+      #modes button {
+        padding: 6px 8px;
+      }
+      #modes span {
+        display: none;
+      }
+    }
   </style>
-</head>
-<body>
-  <div class="app">
-    <main class="stage">
-      <div class="badge" id="statusBadge">Loading gemini_chan.ebone...</div>
-      <ego-bone id="puppet" src="/character.ebone" interactive></ego-bone>
-    </main>
-
-    <aside class="panel">
-      <div>
-        <h1>EgoBone WebGL2 <span class="pill">Zero-Dep</span></h1>
-        <p class="subtitle">Native &lt;ego-bone&gt; Web Component • EGOB v1 + XPBD + 25-Pose</p>
+  <main>
+    <ego-bone id="puppet" interactive></ego-bone>
+    <div id="stage" hidden></div>
+    <div id="modes" role="group" aria-label="Preview mode">
+      <button data-mode="ebone">EgoBone <span>(.ebone)</span></button>
+      <button data-mode="spine">Spine <span>(Official)</span></button>
+      <button data-mode="psd">Live2D PSD <span>(ag-psd)</span></button>
+      <button data-mode="cubism">Live2D Cubism</button>
+    </div>
+    <header>
+      <strong id="status">Loading character…</strong><span id="fps"></span><button id="reset">Reset View</button>
+    </header>
+    <div id="toast" role="status" hidden></div>
+    <footer>Wheel to zoom &nbsp; · &nbsp; Space + drag or middle / right drag to pan</footer>
+  </main>
+  <aside id="editor">
+    <div class="row">
+      <h1>EgoBone <span>Studio</span></h1>
+      <button id="open">Open .ebone</button>
+    </div>
+    <input hidden id="file" type="file" accept=".ebone" /><input hidden id="skinFile" type="file" accept=".eskin" />
+    <p id="info">WebGL2</p>
+    <nav>
+      <button>Rig &amp; XY</button><button>Expressions &amp; Stickers</button><button>Animations</button
+      ><button>Outfits / Skins</button>
+    </nav>
+    <section>
+      <div class="row">
+        <h2>Head pose · XY</h2>
+        <output id="xy"></output>
       </div>
-
-      <div class="section">
-        <div class="section-title">Rig Controls</div>
-        <div class="toggles">
-          <label class="toggle">
-            <span>Mouse Look-At Tracking</span>
-            <input type="checkbox" id="chkTrack" checked />
-          </label>
-          <label class="toggle">
-            <span>Delaunator Mesh Wireframe</span>
-            <input type="checkbox" id="chkWireframe" />
-          </label>
-        </div>
-
-        <div class="control">
-          <div class="control-row"><span>ParamAngleX (Yaw)</span><span class="val" id="valAngleX">0°</span></div>
-          <input type="range" id="rngAngleX" min="-30" max="30" step="0.5" value="0" />
-        </div>
-
-        <div class="control">
-          <div class="control-row"><span>ParamAngleY (Pitch)</span><span class="val" id="valAngleY">0°</span></div>
-          <input type="range" id="rngAngleY" min="-30" max="30" step="0.5" value="0" />
-        </div>
-
-        <div class="control">
-          <div class="control-row"><span>ParamBreath</span><span class="val" id="valBreath">1.0</span></div>
-          <input type="range" id="rngBreath" min="0" max="2" step="0.05" value="1.0" />
-        </div>
-
-        <div class="control">
-          <div class="control-row"><span>XPBD Wind Force</span><span class="val" id="valWind">25</span></div>
-          <input type="range" id="rngWind" min="0" max="120" step="1" value="25" />
-        </div>
-
-        <div class="control">
-          <div class="control-row"><span>Zoom</span><span class="val" id="valZoom">1.00x</span></div>
-          <input type="range" id="rngZoom" min="0.5" max="2.0" step="0.05" value="1.0" />
-        </div>
-
-        <div class="btn-row">
-          <button id="btnOpenFile">Open .ebone...</button>
-          <button id="btnReset">Reset Pose</button>
-          <button id="btnDemoSwing">Demo Turn</button>
-        </div>
-        <input type="file" id="fileInput" accept=".ebone" style="display:none" />
-      </div>
-
-      <div class="section">
-        <div class="section-title">Package Telemetry (.ebone)</div>
-        <div class="stats">
-          <div class="stat"><div class="stat-k">Character</div><div class="stat-v" id="stName">—</div></div>
-          <div class="stat"><div class="stat-k">CRC32 / Format</div><div class="stat-v" id="stCrc">—</div></div>
-          <div class="stat"><div class="stat-k">Canvas / Framing</div><div class="stat-v" id="stCanvas">—</div></div>
-          <div class="stat"><div class="stat-k">Bones / Meshes</div><div class="stat-v" id="stRig">—</div></div>
-          <div class="stat"><div class="stat-k">Params / Springs</div><div class="stat-v" id="stParams">—</div></div>
-          <div class="stat"><div class="stat-k">Live FPS</div><div class="stat-v" id="stFps">—</div></div>
-        </div>
-      </div>
-    </aside>
-  </div>
-
+      <div id="pad" aria-label="Head angle X and Y, arrow keys to adjust" tabindex="0"><i id="dot"></i></div>
+      <div id="rig"></div>
+      <label>Mouse Look-At<input type="checkbox" id="track" checked /></label>
+      <label>Wireframe<input type="checkbox" id="wire" /></label>
+      <label for="solo">Layer Solo</label
+      ><select id="solo"></select>
+    </section>
+    <section hidden>
+      <h2>Expressions</h2>
+      <div class="grid" id="expressions"></div>
+      <h2>Sticker pack</h2>
+      <label>White Outline<input type="checkbox" id="outline" checked /></label>
+      <label>Badge<input type="checkbox" id="badge" checked /></label>
+      <button class="primary" id="export">Export Sticker Pack (12x 512px PNG)</button>
+      <small id="hint"></small>
+    </section>
+    <section hidden>
+      <h2>Animation clips</h2>
+      <div class="grid" id="clips"></div>
+      <button id="stop">Stop</button>
+      <label>Loop<input id="loop" type="checkbox" checked /></label>
+      <div id="playback"></div>
+    </section>
+    <section hidden>
+      <h2>Outfits &amp; palettes</h2>
+      <div class="grid" id="skins"></div>
+      <button id="loadSkin">Load .eskin…</button>
+    </section>
+  </aside>
+  <aside id="exports" hidden>
+    <div class="row">
+      <h1 id="exportTitle"></h1>
+      <button id="openExport"></button>
+    </div>
+    <p id="progress" role="status"></p>
+    <div id="inspector"></div>
+  </aside>
+  <template id="spinePanel">
+    <h2>Export validation</h2>
+    <div class="report"></div>
+    <h2>Dialect</h2>
+    <select id="dialect" aria-label="Export dialect"></select>
+    <div class="playback">
+    <h2>Skin &amp; animation</h2>
+    <select id="spineSkin" aria-label="Skin"></select>
+    <select id="animation" aria-label="Animation"></select>
+    <h2>Debug overlays</h2>
+    <label>Bones<input type="checkbox" data-debug="bones" /></label>
+    <label>Meshes<input type="checkbox" data-debug="meshes" /></label>
+    <label>Hulls<input type="checkbox" data-debug="hulls" /></label>
+    <label>Regions<input type="checkbox" data-debug="regions" /></label>
+    </div>
+  </template>
+  <template id="cubismPanel">
+    <button id="core">Load live2dcubismcore.min.js...</button>
+    <h2>Model and Core</h2>
+    <div class="report"></div>
+  </template>
+  <template id="psdPanel">
+    <h2>PSD round trip</h2>
+    <div class="report"></div>
+    <label>Checkerboard<input type="checkbox" id="checker" checked /></label>
+    <div class="row"><small>Wheel to zoom · Drag to pan</small><button id="fit">Fit</button></div>
+    <h2>Layers</h2>
+    <div id="layers"></div>
+  </template>
   <script type="module">
-    import { registerEgoBoneElement } from "/dist/index.js";
+    import { registerEgoBoneElement, parseEskinPackage } from "/dist/index.js";
     registerEgoBoneElement();
-
-    const puppet = document.getElementById("puppet");
-    const badge = document.getElementById("statusBadge");
-    const chkTrack = document.getElementById("chkTrack");
-    const chkWireframe = document.getElementById("chkWireframe");
-    const rngAngleX = document.getElementById("rngAngleX");
-    const rngAngleY = document.getElementById("rngAngleY");
-    const rngBreath = document.getElementById("rngBreath");
-    const rngWind = document.getElementById("rngWind");
-    const rngZoom = document.getElementById("rngZoom");
-    const fileInput = document.getElementById("fileInput");
-
-    // Photino.NET native desktop host bridge (falls back to browser file picker outside Photino)
-    if (window.external && typeof window.external.receiveMessage === "function") {
-      window.external.receiveMessage((msg) => {
-        if (msg === "reload-ebone") {
-          badge.textContent = "Reloading .ebone...";
-          puppet.loadSrc(`/character.ebone?t=${Date.now()}`);
-        }
-      });
+    const $ = (id) => document.getElementById(id);
+    const puppet = $("puppet"),
+      chkTrack = $("track"),
+      q = new URLSearchParams(location.search);
+    const host = typeof window.external?.sendMessage === "function" ? window.external : null;
+    let doc,
+      mounted,
+      timer,
+      exporting = false;
+    function toast(message) {
+      clearTimeout(timer);
+      $("toast").textContent = message;
+      $("toast").hidden = false;
+      timer = setTimeout(() => ($("toast").hidden = true), 3200);
     }
-
-    document.getElementById("btnOpenFile").addEventListener("click", () => {
-      if (window.external && typeof window.external.sendMessage === "function") {
-        window.external.sendMessage("open-file");
+    function fail(error) {
+      console.error(error);
+      toast(error.message);
+    }
+    const tabs = [...document.querySelectorAll("nav button")];
+    tabs.forEach(
+      (tab, i) =>
+        (tab.onclick = () => {
+          tabs.forEach((b) => b.setAttribute("aria-pressed", b === tab));
+          document.querySelectorAll("section").forEach((panel, j) => (panel.hidden = i !== j));
+        }),
+    );
+    tabs[0].click();
+    const controls = {};
+    function slider(name, min, max, step, value, apply, container = "rig") {
+      const label = document.createElement("label"),
+        output = document.createElement("output"),
+        input = document.createElement("input");
+      label.textContent = name;
+      label.htmlFor = input.id = "range" + name;
+      label.append(output);
+      Object.assign(input, { type: "range", min, max, step });
+      const update = (v) => {
+        input.value = v;
+        output.textContent = Number(v).toFixed(step < 1 ? 2 : 0);
+      };
+      controls[name] = update;
+      input.oninput = () => {
+        update(input.value);
+        apply(+input.value);
+      };
+      update(value);
+      $(container).append(label, input);
+    }
+    slider("Breath", 0, 2, 0.01, 1, (v) => puppet.setParameter("ParamBreath", v));
+    slider("Wind", 0, 100, 1, 25, (v) => puppet.setWindStrength(v));
+    slider("Zoom", 0.4, 2.5, 0.01, 1, (v) => puppet.setZoom(v));
+    slider("Rotation", -180, 180, 1, 0, (v) => puppet.setCanvasRotation(v));
+    slider("Speed", 0, 3, 0.05, 1, (v) => puppet.setAnimationSpeed(v), "playback");
+    puppet.addEventListener("egobone:zoom", (e) => controls.Zoom(e.detail));
+    function tracking(on) {
+      chkTrack.checked = on;
+      puppet.toggleAttribute("interactive", on);
+    }
+    chkTrack.onchange = () => tracking(chkTrack.checked);
+    $("wire").onchange = (e) => puppet.setShowWireframe(e.target.checked);
+    $("solo").onchange = (e) => puppet.setSoloSlot(e.target.value || null);
+    $("loop").onchange = (e) => puppet.setAnimationLoop(e.target.checked);
+    function cross(x, y) {
+      $("dot").style.left = (x + 30) / 0.6 + "%";
+      $("dot").style.top = (30 - y) / 0.6 + "%";
+      $("xy").textContent = x.toFixed(1) + "° × " + y.toFixed(1) + "°";
+    }
+    function aim(x, y) {
+      tracking(false);
+      for (const [axis, v] of [
+        ["X", x],
+        ["Y", y],
+      ]) {
+        puppet.setParameter("ParamAngle" + axis, v);
+        puppet.setParameter("ParamEyeBall" + axis, v / 30);
+      }
+      cross(x, y);
+    }
+    const pad = $("pad");
+    pad.onpointerdown = (e) => {
+      pad.setPointerCapture(e.pointerId);
+      pad.onpointermove(e);
+    };
+    pad.onpointermove = (e) => {
+      if (!pad.hasPointerCapture(e.pointerId)) return;
+      const r = pad.getBoundingClientRect();
+      const snap = (v) => (Math.abs(v) > 27 ? 30 * Math.sign(v) : Math.abs(v) < 1 ? 0 : v);
+      aim(snap(((e.clientX - r.left) * 60) / r.width - 30), snap(30 - ((e.clientY - r.top) * 60) / r.height));
+    };
+    pad.onkeydown = (e) => {
+      if (!e.key.startsWith("Arrow")) return;
+      e.preventDefault();
+      const s = puppet.getActiveState(),
+        clamp = (v) => Math.max(-30, Math.min(30, v));
+      aim(
+        clamp(s.angleX + (e.key === "ArrowRight") - (e.key === "ArrowLeft")),
+        clamp(s.angleY + (e.key === "ArrowUp") - (e.key === "ArrowDown")),
+      );
+    };
+    $("reset").onclick = () => {
+      aim(0, 0);
+      puppet.setZoom(1);
+      puppet.setPan(0, 0);
+      puppet.setCanvasRotation(0);
+      controls.Zoom(1);
+      controls.Rotation(0);
+    };
+    setInterval(() => {
+      $("fps").textContent = Math.round(puppet.getFps()) + " fps";
+      const s = puppet.getActiveState();
+      if (s && chkTrack.checked) cross(s.angleX, s.angleY);
+    }, 250);
+    const fallback = [
+      ["Calm", "none", 0, 0, 1, 1, 0, 0],
+      ["Curious", "question", 15, 8, 1, 1, 0.2, 0],
+      ["Surprised", "exclaim", -6, 10, 1, 1, 1, 0],
+      ["Love", "heart", 8, -5, 0.7, 0.7, 0.3, 1],
+      ["Delighted", "sparkle", -8, 6, 0, 0, 0.7, 0.6],
+      ["Nervous", "sweat", 20, -8, 0.6, 1, 0.2, 0.3],
+      ["Sleepy", "zzz", -12, -12, 0, 0, 0, 0],
+      ["Annoyed", "anger", 0, -10, 0.6, 0.6, 0, 0.7],
+      ["Wink", "heart", -18, 3, 0, 1, 0.4, 0.4],
+      ["Shy", "none", 12, -14, 0.4, 0.4, 0, 1],
+      ["Excited", "sparkle", 0, 14, 1, 1, 0.9, 0.4],
+      ["Oops", "sweat", -22, 5, 1, 0, 0.6, 0.5],
+    ].map(
+      ([name, overlayBadge, ParamAngleX, ParamAngleY, ParamEyeLOpen, ParamEyeROpen, ParamMouthOpenY, ParamCheek]) => ({
+        id: name.toLowerCase(),
+        name,
+        overlayBadge,
+        parameterOverrides: {
+          ParamAngleX,
+          ParamAngleY,
+          ParamEyeLOpen,
+          ParamEyeROpen,
+          ParamMouthOpenY,
+          ParamCheek,
+          ParamEarDroop: overlayBadge === "zzz" ? 1 : 0,
+        },
+      }),
+    );
+    function cards(id, list, active, choose) {
+      const grid = $(id);
+      grid.replaceChildren();
+      for (const item of list) {
+        const button = document.createElement("button");
+        button.textContent = item.name;
+        button.setAttribute("aria-pressed", active === item.id);
+        button.onclick = () => {
+          choose(item.id);
+          for (const b of grid.children) b.setAttribute("aria-pressed", b === button);
+        };
+        grid.append(button);
+      }
+      if (!list.length) grid.textContent = "No clips in this rig";
+    }
+    function refresh() {
+      const s = puppet.getActiveState();
+      $("status").textContent = doc.name;
+      $("info").textContent = [
+        doc.canvas.width + " × " + doc.canvas.height,
+        doc.bones.length + " bones",
+        doc.slots.length + " layers",
+        doc.atlasFormat,
+      ].join("  ·  ");
+      $("solo").replaceChildren(
+        new Option("All layers", ""),
+        ...doc.slots.map((slot) => new Option(slot.name || slot.id, slot.id)),
+      );
+      $("solo").value = s.solo || "";
+      $("loop").checked = s.loop;
+      $("wire").checked = s.wireframe;
+      controls.Breath(s.parameters.ParamBreath);
+      controls.Wind(s.wind);
+      controls.Zoom(s.zoom);
+      controls.Rotation(s.rotation);
+      controls.Speed(s.speed);
+      cross(s.angleX, s.angleY);
+      cards("expressions", [{ id: null, name: "Neutral" }, ...doc.expressions], s.expressionId, (id) =>
+        puppet.setExpression(id),
+      );
+      cards(
+        "clips",
+        (doc.animations || []).map((a) => ({ id: a.name, name: a.name })),
+        s.animationName,
+        (id) => puppet.playAnimation(id, $("loop").checked),
+      );
+      const skins = (doc.skins || []).filter((s) => s.id !== mounted?.skin.id);
+      if (mounted) skins.push(mounted.skin);
+      cards("skins", [{ id: null, name: "Original" }, ...skins], s.skinId, (id) => puppet.setSkin(id));
+      $("export").textContent = "Export Sticker Pack (" + Math.min(12, doc.expressions.length) + "x 512px PNG)";
+      $("hint").textContent = host ? "Includes a 4 × 3 sheet." : "Allow multiple downloads to save individual PNGs.";
+    }
+    $("stop").onclick = () => {
+      puppet.stopAnimation();
+      puppet.setAnimationLoop($("loop").checked);
+      refresh();
+    };
+    const twoFrames = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    async function stickers(auto = false) {
+      if (exporting || !doc) return;
+      exporting = true;
+      const state = puppet.getActiveState(),
+        look = chkTrack.checked;
+      $("export").disabled = true;
+      try {
+        tracking(false);
+        puppet.stopAnimation(true);
+        puppet.setSoloSlot(null);
+        puppet.setWindStrength(0);
+        puppet.setParameter("ParamBreath", 0);
+        for (const expr of doc.expressions.slice(0, 12)) {
+          puppet.setExpression(expr.id, true);
+          await twoFrames();
+          const url = puppet.captureStickerDataUrl({
+            size: 512,
+            bustCrop: true,
+            whiteOutline: auto || $("outline").checked,
+            badge: auto || $("badge").checked ? expr.overlayBadge : null,
+            backgroundHex: null,
+          });
+          if (host) host.sendMessage("sticker:" + expr.id + ":" + url.split(",")[1]);
+          else {
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = expr.id + ".png";
+            a.click();
+          }
+        }
+        host?.sendMessage("sticker-done");
+      } finally {
+        puppet.restoreState(state);
+        tracking(look);
+        $("export").disabled = false;
+        exporting = false;
+      }
+    }
+    $("export").onclick = () => stickers().catch(fail);
+    async function skin(url) {
+      const response = await fetch(url);
+      if (!response.ok) throw Error("Skin HTTP " + response.status);
+      const pkg = parseEskinPackage(await response.arrayBuffer());
+      await puppet.mountSkinPackage(pkg);
+      mounted = pkg;
+      refresh();
+    }
+    async function load(url, hot = false) {
+      const state = hot && doc ? puppet.getActiveState() : null;
+      await puppet.loadSrc(url);
+      doc = puppet.getLoadedPackage().document;
+      if (!doc.expressions?.length) doc.expressions = fallback;
+      if (state) {
+        if (mounted) await puppet.mountSkinPackage(mounted);
+        puppet.restoreState(state);
+        toast("Hot-Reloaded");
       } else {
-        fileInput.click();
+        mounted = null;
+        if (["angleX", "angleY", "eyeOpen", "zoom"].some((k) => q.has(k))) tracking(false);
+        for (const axis of ["X", "Y"])
+          if (q.has("angle" + axis)) {
+            const v = Number(q.get("angle" + axis));
+            puppet.setParameter("ParamAngle" + axis, v);
+            puppet.setParameter("ParamEyeBall" + axis, Math.max(-1, Math.min(1, v / 32)));
+          }
+        if (q.has("eyeOpen"))
+          for (const side of ["L", "R"]) puppet.setParameter("ParamEye" + side + "Open", Number(q.get("eyeOpen")));
+        if (q.has("zoom")) puppet.setZoom(Number(q.get("zoom")));
+        if (q.has("wind")) puppet.setWindStrength(Number(q.get("wind")));
       }
-    });
-
-    fileInput.addEventListener("change", () => {
-      const file = fileInput.files && fileInput.files[0];
-      if (!file) return;
-      const blobUrl = URL.createObjectURL(file);
-      puppet.loadSrc(blobUrl);
-    });
-
-    puppet.addEventListener("egobone:loaded", (ev) => {
-      const pkg = ev.detail.package;
-      const d = pkg.document;
-      badge.textContent = `WebGL2 Live • ${d.name}.ebone (${(pkg.atlasBytes.byteLength / 1024).toFixed(0)} KB ${d.atlasFormat.toUpperCase()})`;
-      document.getElementById("stName").textContent = d.name;
-      document.getElementById("stCrc").textContent = `${pkg.checksumValid ? "OK" : "FAIL"} / ${d.atlasFormat}`;
-      document.getElementById("stCanvas").textContent = `${d.canvas.width}x${d.canvas.height}`;
-      document.getElementById("stRig").textContent = `${d.bones.length}B / ${d.meshes.length}M`;
-      document.getElementById("stParams").textContent = `${d.parameters.length}P / ${d.springs.length}S`;
-
-      // Apply optional URL pose parameters for automated visual QA verification
-      const q = new URLSearchParams(window.location.search);
-      if (q.has("angleX") || q.has("angleY") || q.has("eyeOpen") || q.has("zoom")) {
-        chkTrack.checked = false;
-        puppet.removeAttribute("interactive");
-        if (q.has("angleX")) {
-          const ax = Number(q.get("angleX"));
-          rngAngleX.value = String(ax);
-          document.getElementById("valAngleX").textContent = `${ax.toFixed(1)}°`;
-          puppet.setParameter("ParamAngleX", ax);
-          puppet.setParameter("ParamEyeBallX", Math.max(-1, Math.min(1, ax / 32)));
-        }
-        if (q.has("angleY")) {
-          const ay = Number(q.get("angleY"));
-          rngAngleY.value = String(ay);
-          document.getElementById("valAngleY").textContent = `${ay.toFixed(1)}°`;
-          puppet.setParameter("ParamAngleY", ay);
-          puppet.setParameter("ParamEyeBallY", Math.max(-1, Math.min(1, ay / 32)));
-        }
-        if (q.has("eyeOpen")) {
-          const eo = Number(q.get("eyeOpen"));
-          puppet.setParameter("ParamEyeLOpen", eo);
-          puppet.setParameter("ParamEyeROpen", eo);
-        }
-        if (q.has("wind")) {
-          const w = Number(q.get("wind"));
-          rngWind.value = String(w);
-          document.getElementById("valWind").textContent = String(w);
-          puppet.setWindStrength(w);
-        }
-        if (q.has("zoom")) {
-          const z = Number(q.get("zoom"));
-          rngZoom.value = String(z);
-          document.getElementById("valZoom").textContent = `${z.toFixed(2)}x`;
-          puppet.setZoom(z);
-        }
-      }
-
-      // Built-in Photino.NET WebView2 automated visual-QA snapshot sequence (?debugSnapshot=1)
+      refresh();
+      if (state) return;
       if (q.get("debugSnapshot") === "1" && window.external && typeof window.external.sendMessage === "function") {
         chkTrack.checked = false;
         puppet.removeAttribute("interactive");
@@ -367,100 +737,130 @@
           }
           window.external.sendMessage("snapshot-done");
         })();
-      }
-    });
-
-    chkTrack.addEventListener("change", () => {
-      if (chkTrack.checked) puppet.setAttribute("interactive", "");
-      else puppet.removeAttribute("interactive");
-    });
-
-    chkWireframe.addEventListener("change", () => {
-      puppet.setShowWireframe(chkWireframe.checked);
-    });
-
-    rngAngleX.addEventListener("input", () => {
-      chkTrack.checked = false;
-      puppet.removeAttribute("interactive");
-      const v = Number(rngAngleX.value);
-      document.getElementById("valAngleX").textContent = `${v.toFixed(1)}°`;
-      puppet.setParameter("ParamAngleX", v);
-      puppet.setParameter("ParamEyeBallX", Math.max(-1, Math.min(1, v / 34)));
-    });
-
-    rngAngleY.addEventListener("input", () => {
-      chkTrack.checked = false;
-      puppet.removeAttribute("interactive");
-      const v = Number(rngAngleY.value);
-      document.getElementById("valAngleY").textContent = `${v.toFixed(1)}°`;
-      puppet.setParameter("ParamAngleY", v);
-      puppet.setParameter("ParamEyeBallY", Math.max(-1, Math.min(1, v / 34)));
-    });
-
-    rngBreath.addEventListener("input", () => {
-      const v = Number(rngBreath.value);
-      document.getElementById("valBreath").textContent = v.toFixed(2);
-      puppet.setParameter("ParamBreath", v);
-    });
-
-    rngWind.addEventListener("input", () => {
-      const v = Number(rngWind.value);
-      document.getElementById("valWind").textContent = String(v);
-      puppet.setWindStrength(v);
-    });
-
-    rngZoom.addEventListener("input", () => {
-      const v = Number(rngZoom.value);
-      document.getElementById("valZoom").textContent = `${v.toFixed(2)}x`;
-      puppet.setZoom(v);
-    });
-
-    document.getElementById("btnReset").addEventListener("click", () => {
-      rngAngleX.value = "0";
-      rngAngleY.value = "0";
-      rngBreath.value = "1.0";
-      rngWind.value = "25";
-      rngZoom.value = "1.0";
-      document.getElementById("valAngleX").textContent = "0°";
-      document.getElementById("valAngleY").textContent = "0°";
-      document.getElementById("valBreath").textContent = "1.00";
-      document.getElementById("valWind").textContent = "25";
-      document.getElementById("valZoom").textContent = "1.00x";
-      puppet.setParameter("ParamAngleX", 0);
-      puppet.setParameter("ParamAngleY", 0);
-      puppet.setParameter("ParamBreath", 1.0);
-      puppet.setWindStrength(25);
-      puppet.setZoom(1.0);
-      chkWireframe.checked = false;
-      puppet.setShowWireframe(false);
-    });
-
-    let demoTimer = 0;
-    document.getElementById("btnDemoSwing").addEventListener("click", () => {
-      if (demoTimer) {
-        clearInterval(demoTimer);
-        demoTimer = 0;
+      } else if (q.get("exportStickers") === "1") await stickers(true);
+    }
+    function picker(button, input, message, action) {
+      $(button).onclick = () => (host ? host.sendMessage(message) : $(input).click());
+      $(input).onchange = () => {
+        const file = $(input).files[0];
+        if (!file) return;
+        const url = URL.createObjectURL(file);
+        action(url)
+          .catch(fail)
+          .finally(() => URL.revokeObjectURL(url));
+        $(input).value = "";
+      };
+    }
+    picker("open", "file", "open-file", load);
+    picker("loadSkin", "skinFile", "open-skin", skin);
+    let activePreview,
+      started = false;
+    async function switchMode(mode, dialect = "") {
+      activePreview?.abort();
+      const { signal } = (activePreview = new AbortController());
+      const editing = mode === "ebone",
+        spine = mode === "spine", cubism = mode === "cubism";
+      for (const button of $("modes").children)
+        button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
+      $("stage").replaceChildren();
+      $("inspector").replaceChildren();
+      $("stage").hidden = $("exports").hidden = editing;
+      $("editor").hidden = document.querySelector("header").hidden = document.querySelector("footer").hidden = !editing;
+      puppet.style.visibility = editing ? "" : "hidden";
+      if (editing) {
+        if (!started) {
+          started = true;
+          load("/character.ebone").catch((error) => {
+            $("status").textContent = "Open a character";
+            fail(error);
+          });
+        }
         return;
       }
-      chkTrack.checked = false;
-      puppet.removeAttribute("interactive");
-      let t = 0;
-      demoTimer = setInterval(() => {
-        t += 0.08;
-        const ax = Math.sin(t) * 26;
-        const ay = Math.cos(t * 0.7) * 14;
-        rngAngleX.value = ax.toFixed(1);
-        rngAngleY.value = ay.toFixed(1);
-        document.getElementById("valAngleX").textContent = `${ax.toFixed(1)}°`;
-        document.getElementById("valAngleY").textContent = `${ay.toFixed(1)}°`;
-        puppet.setParameter("ParamAngleX", ax);
-        puppet.setParameter("ParamAngleY", ay);
-      }, 33);
+      $("exportTitle").textContent = spine ? "Spine Player" : cubism ? "Live2D Cubism" : "Live2D PSD";
+      $("openExport").textContent = spine ? "Open Spine .json..." : cubism ? "Open .model3.json..." : "Open .psd...";
+      $("openExport").onclick = () =>
+        host ? host.sendMessage("open-" + mode) : toast("File picking requires EgoBone Viewer.");
+      $("stage").className = mode;
+      const stage = $("stage");
+      const panel = document.createElement("div");
+      panel.append($(mode + "Panel").content.cloneNode(true));
+      $("inspector").append(panel);
+      $("progress").textContent = "Reading export…";
+      $("progress").className = "";
+      try {
+        if (cubism) $("core").onclick = () =>
+          host ? host.sendMessage("open-cubism-core") : toast("File picking requires EgoBone Viewer.");
+        const { previewSpine, previewPsd, previewCubism } = await import("./vendor/studio-preview.js");
+        if (signal.aborted) return;
+        const canvas = spine
+          ? await previewSpine(stage, panel, signal, (value) => switchMode(mode, value), dialect)
+          : await (cubism ? previewCubism : previewPsd)(stage, panel, signal);
+        if (!signal.aborted) {
+          $("progress").textContent = "";
+          return canvas;
+        }
+      } catch (error) {
+        if (signal.aborted) return;
+        console.error(mode, error);
+        $("progress").className = "bad";
+        $("progress").textContent = error.message;
+      }
+    }
+    for (const button of $("modes").children) button.onclick = () => switchMode(button.dataset.mode);
+    host?.receiveMessage?.((msg) => {
+      if (msg === "reload-spine" || msg === "reload-psd" || msg === "reload-cubism") return switchMode(msg.slice(7));
+      if (msg === "reload-ebone" || msg === "hot-reload-ebone")
+        load("/character.ebone?t=" + Date.now(), msg === "hot-reload-ebone").catch(fail);
+      else if (msg === "reload-skin") skin("/skin.eskin?t=" + Date.now()).catch(fail);
+      else if (msg.startsWith("stickers-saved:")) toast("Sticker PNGs + 4 × 3 sheet saved to " + msg.slice(15));
     });
-
-    setInterval(() => {
-      document.getElementById("stFps").textContent = `${Math.round(puppet.getFps())} fps`;
-    }, 350);
+    const automatic = q.get("debugSnapshot") === "1" || q.get("exportStickers") === "1" || q.get("debugExports") === "1";
+    $("modes").hidden = automatic;
+    if (q.get("debugExports") === "1" && host) {
+      (async () => {
+        try {
+          await switchMode("ebone");
+          const waitReady = async () => {
+            for (let i = 0; i < 60 && !doc; i++) await new Promise((r) => setTimeout(r, 50));
+          };
+          await waitReady();
+          if (doc && doc.skins?.length > 1) {
+            tracking(false);
+            puppet.setWindStrength(0);
+            puppet.setParameter("ParamBreath", 0);
+            puppet.setParameter("ParamAngleX", 0);
+            puppet.setParameter("ParamAngleY", 0);
+            puppet.setSkin(doc.skins[1].id);
+            await twoFrames();
+            const outfitUrl = puppet.captureSnapshotDataUrl("#181a28");
+            host.sendMessage("snapshot:01_outfit_swap:" + (outfitUrl.split(",")[1] || ""));
+          }
+          const spineCanvas = await switchMode("spine");
+          host.sendMessage("snapshot-log:spine43 report=" + ($("inspector").querySelector(".report")?.textContent || "") + " progress=" + $("progress").textContent + " canvas=" + (spineCanvas ? spineCanvas.width + "x" + spineCanvas.height : "null"));
+          if (spineCanvas) {
+            const spineUrl = spineCanvas.toDataURL("image/png");
+            host.sendMessage("snapshot:02_spine_preview:" + (spineUrl.split(",")[1] || ""));
+          }
+          const spine42Canvas = await switchMode("spine", "spine42");
+          host.sendMessage("snapshot-log:spine42 report=" + ($("inspector").querySelector(".report")?.textContent || "") + " progress=" + $("progress").textContent + " canvas=" + (spine42Canvas ? spine42Canvas.width + "x" + spine42Canvas.height : "null"));
+          if (spine42Canvas) {
+            const spine42Url = spine42Canvas.toDataURL("image/png");
+            host.sendMessage("snapshot:02b_spine42_preview:" + (spine42Url.split(",")[1] || ""));
+          }
+          const psdCanvas = await switchMode("psd");
+          if (psdCanvas) {
+            const psdUrl = psdCanvas.toDataURL("image/png");
+            host.sendMessage("snapshot:03_psd_preview:" + (psdUrl.split(",")[1] || ""));
+          }
+        } catch (err) {
+          console.error(err);
+        } finally {
+          host.sendMessage("snapshot-done");
+        }
+      })();
+    } else {
+      switchMode(!automatic && ["spine", "psd", "cubism"].includes(q.get("mode")) ? q.get("mode") : "ebone");
+    }
   </script>
-</body>
 </html>

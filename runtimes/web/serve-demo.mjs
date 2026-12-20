@@ -6,9 +6,9 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..", "..");
 const port = Number(process.env.PORT || 4173);
-const ebonePath =
-  process.env.EBONE_FILE ||
-  path.join(repoRoot, "workspace", "tasks", "gemini_chan", "exports", "gemini_chan.ebone");
+const preferredEbone = path.join(repoRoot, "workspace", "tasks", "gemini_chan_4pass_demo", "exports", "gemini_chan_live2d.ebone");
+const fallbackEbone = path.join(repoRoot, "workspace", "tasks", "gemini_chan", "exports", "gemini_chan.ebone");
+const ebonePath = process.env.EBONE_FILE || (fs.existsSync(preferredEbone) ? preferredEbone : fallbackEbone);
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -37,7 +37,8 @@ const server = http.createServer((req, res) => {
 
   const safeRel = path.normalize(urlPath).replace(/^([/\\])+/, "");
   const fullPath = path.resolve(__dirname, safeRel);
-  if (!fullPath.startsWith(__dirname)) {
+  const relCheck = path.relative(__dirname, fullPath);
+  if (relCheck === ".." || relCheck.startsWith(`..${path.sep}`) || path.isAbsolute(relCheck)) {
     res.writeHead(403);
     res.end("Forbidden");
     return;

@@ -31,6 +31,22 @@ public sealed record RearHairAuditResult(
     bool UsedUnderlayInsert,
     string Guidance);
 
+public sealed record ExpressionKitAssemblyResult(
+    bool Success,
+    PixelBbox HeadCropBox,
+    List<string> WrittenLayers,
+    string Guidance);
+
+public sealed record OutfitSwapAssemblyResult(
+    bool Success,
+    string SkinId,
+    string SkinName,
+    string OutfitLayersDir,
+    string OutputEskinPath,
+    List<string> WrittenLayers,
+    int ArmSplitX,
+    string Guidance);
+
 /// <summary>
 /// Clean-room deterministic C# 14 toolkit supporting the 4-pass progressive-crop Live2D
 /// decomposition pipeline (P1 full-body -> P2 face crop || P3 hair crop -> P4 tight eye crop):
@@ -542,27 +558,697 @@ public static class Live2DBatchSplitToolkit
     }
 
     /// <summary>
-    /// Emits a clean-room 4-pass progressive-crop Live2D batch split plan (4 calls -> ~21 parts)
-    /// into workspace/tasks/&lt;taskId&gt;/batch_4pass_plan.json with native RGBA prompt rules (no solid-matte fallback).
+    /// Emits a clean-room 4-pass core + optional Pass 5 (One-Click Expression/Sticker Kit) +
+    /// Pass 6 (One-Click Outfit Swap) Live2D batch split plan into workspace/tasks/&lt;taskId&gt;/batch_4pass_plan.json.
     /// </summary>
-    public static string Write4PassBatchPlan(string taskDirectory, CanvasSize canvas)
+    public static string Write4PassBatchPlan(
+        string taskDirectory,
+        CanvasSize canvas,
+        bool includeExpressionKit = true,
+        string? outfitTheme = null)
     {
         string planPath = Path.Combine(taskDirectory, "batch_4pass_plan.json");
+        string rawOutfitTheme = string.IsNullOrWhiteSpace(outfitTheme)
+            ? "alternate_outfit"
+            : outfitTheme.Trim();
+        string encodedOutfitTheme = JsonEncodedText.Encode(rawOutfitTheme).ToString();
+        string encodedAssembleCmd = JsonEncodedText.Encode(
+            $"egobone assemble-outfit <taskDir> --sheet <p6_grid.png> --skin-id {SanitizeId(rawOutfitTheme)} --skin-name \"{rawOutfitTheme}\"").ToString();
+
         StringBuilder sb = new();
         sb.AppendLine("{");
-        sb.AppendLine($"  \"workflow\": \"egobone-4pass-progressive-crop\",");
+        sb.AppendLine("  \"workflow\": \"egobone-live2d-progressive-crop-v2\",");
         sb.AppendLine($"  \"canvas\": {{ \"width\": {canvas.Width}, \"height\": {canvas.Height} }},");
-        sb.AppendLine("  \"nativeAlphaRule\": \"Output true 32-bit RGBA PNG with alpha=0 outside each part; never request white/green solid fallback or checkerboard.\",");
+        sb.AppendLine("  \"nativeAlphaRule\": \"Output true 32-bit RGBA PNG with alpha=0 outside each part (or flat #00FF00 chroma green 2x2 grid for slice-grid algebraic despill); never paint a checkerboard.\",");
         sb.AppendLine("  \"passes\": [");
-        sb.AppendLine("    { \"pass\": \"P1_body\", \"input\": \"00_source_clean.png\", \"layers\": [\"00_background\", \"01_back_hair_and_tail\", \"02_body_inner_with_extended_neck\", \"03_arms_and_props\", \"04_whole_head\", \"05_headwear_and_ears\"] },");
-        sb.AppendLine("    { \"pass\": \"P2_face\", \"input\": \"crops/p2_head_1536.png (height capped at 1.25x headWidth)\", \"layers\": [\"00_context\", \"01_face_base_clean_skin\", \"02_brows_pair\", \"03_eyes_pair\", \"04_nose_and_mouth\"] },");
-        sb.AppendLine("    { \"pass\": \"P3_hair\", \"input\": \"crops/p2_head_1536.png (parallel with P2)\", \"layers\": [\"00_context\", \"01_hair_bangs_and_ahoge\", \"02_hair_side_R\", \"03_hair_side_L\", \"04_inner_rear_hair_shadow_underlay\"] },");
-        sb.AppendLine("    { \"pass\": \"P4_eyes\", \"input\": \"crops/p4_eyes_1536.png (1.4x eyePairWidth, >=400px per eye)\", \"layers\": [\"00_bare_skin\", \"01_eye_sclera_pair\", \"02_eye_iris_full_disc_pair\", \"03_eye_highlight_pair\", \"04_eye_lashes_upper_pair\", \"05_eye_lashes_lower_pair\"] }");
+        sb.AppendLine("    { \"pass\": \"P1_body\", \"required\": true, \"grid\": \"2x2\", \"input\": \"00_source_clean.png\", \"layers\": [\"01_whole_head\", \"02_body_torso_clothes\", \"03_arms_and_hands_pair\", \"04_back_hair_and_tail\"] },");
+        sb.AppendLine("    { \"pass\": \"P2_face\", \"required\": true, \"grid\": \"2x2\", \"input\": \"crops/p2_head_1536.png (height capped at 1.25x headWidth)\", \"layers\": [\"05_face_base\", \"18_mouth_neutral\", \"18_mouth_open\", \"14_brows_pair\"] },");
+        sb.AppendLine("    { \"pass\": \"P3_hair\", \"required\": true, \"grid\": \"2x2\", \"input\": \"crops/p2_head_1536.png (parallel with P2)\", \"layers\": [\"16_hair_side_r\", \"17_hair_side_l\", \"19_hair_bangs\", \"20_headwear_cat_ears\"] },");
+        sb.Append("    { \"pass\": \"P4_eyes\", \"required\": true, \"grid\": \"2x2\", \"input\": \"crops/p4_eyes_1536.png (1.4x eyePairWidth, >=400px per eye)\", \"layers\": [\"06_eyes_sclera_pair\", \"07_eyes_iris_pair\", \"10_eyes_lashes_upper_pair\", \"12_eyes_closed_pair\"] }");
+
+        if (includeExpressionKit)
+        {
+            sb.AppendLine(",");
+            sb.Append("    { \"pass\": \"P5_expression_kit\", \"required\": false, \"feature\": \"one_click_stickers_and_expressions\", \"grid\": \"2x2\", \"input\": \"crops/p2_head_1536.png\", \"layers\": [\"21_blush_overlay\", \"22_mouth_alt\", \"23_eye_fx_overlay\", \"24_emote_fx\"], \"assembleCommand\": \"egobone assemble-expressions <taskDir> --sheet <p5_grid.png>\" }");
+        }
+
+        sb.AppendLine(",");
+        sb.AppendLine($"    {{ \"pass\": \"P6_outfit_swap\", \"required\": false, \"feature\": \"one_click_outfit_swap\", \"theme\": \"{encodedOutfitTheme}\", \"grid\": \"2x2\", \"input\": \"00_source_clean.png\", \"layers\": [\"02_body_torso_clothes\", \"arms_outfit_pair\", \"20_headwear_cat_ears\", \"01_outfit_back_acc\"], \"assembleCommand\": \"{encodedAssembleCmd}\" }}");
         sb.AppendLine("  ],");
-        sb.AppendLine("  \"postProcessing\": [\"detectFakeCheckerboard\", \"registerLayerToReference (SIFT/ORB RANSAC)\", \"continueLongSideHairBelowHeadCrop\", \"splitLeftRightAtEmptiestColumn\", \"auditAndRepairRearHairCoverage\", \"egobone_verify_layers (ToneLock + OcclusionGraft + AlphaBleed)\"]");
+        sb.AppendLine("  \"postProcessing\": [\"detectFakeCheckerboard\", \"registerLayerToReference (SIFT/ORB RANSAC)\", \"continueLongSideHairBelowHeadCrop\", \"splitLeftRightAtEmptiestColumn\", \"auditAndRepairRearHairCoverage\", \"assembleExpressionKitFromSheet\", \"assembleOutfitSwapFromSheet (.eskin + embedded skin)\", \"egobone_verify_layers (ToneLock + OcclusionGraft + AlphaBleed)\"]");
         sb.AppendLine("}");
         File.WriteAllText(planPath, sb.ToString(), Encoding.UTF8);
         return planPath;
+    }
+
+    /// <summary>
+    /// Pass 5 (One-Click Expression &amp; Sticker Kit): slices a 2x2 #00FF00 expression-kit grid aligned to
+    /// the P2/P3 head crop into 21_blush_overlay, 22_mouth_alt, 23_eye_fx_overlay, and 24_emote_fx,
+    /// applies face-mask containment &amp; feature-centroid snapping, and writes layers into raw_layers/ &amp; verified_layers/.
+    /// </summary>
+    public static ExpressionKitAssemblyResult AssembleExpressionKitFromSheet(
+        string taskDirectory,
+        string sheetImagePath,
+        PixelBbox? explicitHeadCropBox = null,
+        int borderTrimPx = 8)
+    {
+        string cleanPath = Path.Combine(taskDirectory, "00_source_clean.png");
+        if (!File.Exists(cleanPath))
+        {
+            throw new FileNotFoundException($"00_source_clean.png not found in task directory: {taskDirectory}");
+        }
+
+        using SKBitmap clean = SourceIntakeAnalyzer.DecodeAsRgba8888(cleanPath);
+        CanvasSize canvas = new(clean.Width, clean.Height);
+
+        string rawDir = Path.Combine(taskDirectory, "raw_layers");
+        string verifiedDir = Path.Combine(taskDirectory, "verified_layers");
+        Directory.CreateDirectory(rawDir);
+        Directory.CreateDirectory(verifiedDir);
+
+        string? facePath = FindTaskLayerFile(verifiedDir, rawDir, "face_base", "face");
+        using SKBitmap? faceBase = facePath is not null ? SourceIntakeAnalyzer.DecodeAsRgba8888(facePath) : null;
+
+        PixelBbox headBox = explicitHeadCropBox ?? ResolveHeadCropBox(taskDirectory, canvas, faceBase);
+
+        using SKBitmap sheet = SourceIntakeAnalyzer.DecodeAsRgba8888(sheetImagePath);
+        SKBitmap[] cells = SliceGridAndKeyChroma(sheet, cols: 2, rows: 2, borderTrimPx: borderTrimPx);
+
+        string[] outputNames =
+        [
+            "21_blush_overlay.png",
+            "22_mouth_alt.png",
+            "23_eye_fx_overlay.png",
+            "24_emote_fx.png"
+        ];
+
+        List<string> written = [];
+        try
+        {
+            // Compute anchor targets from existing Live2D face/mouth/iris layers for gentle drift correction
+            PixelBbox faceBounds = faceBase is not null
+                ? SourceIntakeAnalyzer.ComputeSilhouetteMetrics(faceBase, out _, out _)
+                : PixelBbox.Empty;
+            PixelBbox mouthRef = TryMeasureTaskLayerBounds(verifiedDir, rawDir, "mouth_neutral", "nose_mouth", "mouth");
+            PixelBbox eyeRRef = TryMeasureTaskLayerBounds(verifiedDir, rawDir, "eye_r_iris");
+            PixelBbox eyeLRef = TryMeasureTaskLayerBounds(verifiedDir, rawDir, "eye_l_iris");
+            PixelBbox eyePairRef = eyeRRef.Union(eyeLRef);
+
+            for (int i = 0; i < System.Math.Min(cells.Length, outputNames.Length); i++)
+            {
+                using SKBitmap full = PasteCropBackToFullCanvas(cells[i], headBox, canvas);
+                PixelBbox bounds = SourceIntakeAnalyzer.ComputeSilhouetteMetrics(full, out _, out _);
+                if (bounds.IsEmpty)
+                {
+                    continue;
+                }
+
+                SKBitmap finalLayer = full;
+                bool ownsFinal = false;
+
+                if (i == 0 && faceBase is not null && !faceBounds.IsEmpty)
+                {
+                    // Blush overlay: softly clip inside face_base skin silhouette so cheek glow never bleeds onto hair
+                    PixelBbox blushTarget = new(
+                        faceBounds.X + (int)(faceBounds.Width * 0.12f),
+                        faceBounds.Y + (int)(faceBounds.Height * 0.44f),
+                        (int)(faceBounds.Width * 0.76f),
+                        (int)(faceBounds.Height * 0.30f));
+                    if (MathF.Abs(bounds.Center.Y - blushTarget.Center.Y) > faceBounds.Height * 0.25f)
+                    {
+                        finalLayer = ShiftBitmap(full, (int)MathF.Round(blushTarget.Center.X - bounds.Center.X), (int)MathF.Round(blushTarget.Center.Y - bounds.Center.Y));
+                        ownsFinal = true;
+                    }
+
+                    MaskLayerToGuideSilhouette(finalLayer, faceBase, dilatePx: 0, featherPx: 5);
+                    PurifyRosyBlushAlpha(finalLayer);
+                }
+                else if (i == 1 && !mouthRef.IsEmpty)
+                {
+                    // Alternate mouth: snap gently onto neutral mouth centroid if generated with drift
+                    float dx = mouthRef.Center.X - bounds.Center.X;
+                    float dy = mouthRef.Center.Y - bounds.Center.Y;
+                    float driftLimit = !faceBounds.IsEmpty ? faceBounds.Height * 0.14f : 28f;
+                    if (MathF.Sqrt((dx * dx) + (dy * dy)) > driftLimit)
+                    {
+                        finalLayer = ShiftBitmap(full, (int)MathF.Round(dx), (int)MathF.Round(dy));
+                        ownsFinal = true;
+                    }
+                }
+                else if (i == 2 && !eyePairRef.IsEmpty)
+                {
+                    // Eye FX overlay: snap gently onto eye-pair centroid if drifted
+                    float dx = eyePairRef.Center.X - bounds.Center.X;
+                    float dy = eyePairRef.Center.Y - bounds.Center.Y;
+                    if (MathF.Sqrt((dx * dx) + (dy * dy)) > System.Math.Max(18f, eyePairRef.Height * 0.35f))
+                    {
+                        finalLayer = ShiftBitmap(full, (int)MathF.Round(dx), (int)MathF.Round(dy));
+                        ownsFinal = true;
+                    }
+                }
+
+                try
+                {
+                    PixelBbox finalBounds = SourceIntakeAnalyzer.ComputeSilhouetteMetrics(finalLayer, out _, out _);
+                    if (finalBounds.IsEmpty)
+                    {
+                        continue;
+                    }
+
+                    string rawOut = Path.Combine(rawDir, outputNames[i]);
+                    string verOut = Path.Combine(verifiedDir, outputNames[i]);
+                    SourceIntakeAnalyzer.SavePng(finalLayer, rawOut);
+                    SourceIntakeAnalyzer.SavePng(finalLayer, verOut);
+                    written.Add(outputNames[i]);
+                }
+                finally
+                {
+                    if (ownsFinal) finalLayer.Dispose();
+                }
+            }
+        }
+        finally
+        {
+            foreach (SKBitmap c in cells) c.Dispose();
+        }
+
+        string guidance = written.Count > 0
+            ? $"Assembled {written.Count} Pass-5 expression/sticker layers ({string.Join(", ", written)}). Rebuild rig (`egobone rig`) and pack (`egobone pack`) to bind them to 12 one-click expressions & stickers."
+            : "No opaque expression layers were extracted from the 2x2 sheet.";
+
+        return new ExpressionKitAssemblyResult(written.Count > 0, headBox, written, guidance);
+    }
+
+    /// <summary>
+    /// Pass 6 (One-Click Outfit Swap): slices a 2x2 #00FF00 outfit sheet (torso_clothes, arms_pair,
+    /// headwear_acc, optional back_acc), aligns each part to the original character's anchors,
+    /// splits arms into 03_arm_r.png + 04_arm_l.png, saves into outfits/&lt;skinId&gt;/, and packs an
+    /// incremental hot-mountable .eskin (ESKN) container.
+    /// </summary>
+    public static OutfitSwapAssemblyResult AssembleOutfitSwapFromSheet(
+        string taskDirectory,
+        string sheetImagePath,
+        string skinId,
+        string skinName,
+        string? outputEskinPath = null,
+        string atlasFormat = "webp",
+        int borderTrimPx = 8)
+    {
+        string cleanPath = Path.Combine(taskDirectory, "00_source_clean.png");
+        if (!File.Exists(cleanPath))
+        {
+            throw new FileNotFoundException($"00_source_clean.png not found in task directory: {taskDirectory}");
+        }
+
+        string safeSkinId = SanitizeId(skinId);
+        string safeSkinName = string.IsNullOrWhiteSpace(skinName) ? safeSkinId : skinName.Trim();
+        string verifiedDir = Path.Combine(taskDirectory, "verified_layers");
+        string rawDir = Path.Combine(taskDirectory, "raw_layers");
+        string outfitDir = Path.Combine(taskDirectory, "outfits", safeSkinId);
+        Directory.CreateDirectory(outfitDir);
+
+        string eskinPath = string.IsNullOrWhiteSpace(outputEskinPath)
+            ? Path.Combine(taskDirectory, "exports", $"{safeSkinId}.eskin")
+            : outputEskinPath;
+
+        using SKBitmap clean = SourceIntakeAnalyzer.DecodeAsRgba8888(cleanPath);
+        CanvasSize canvas = new(clean.Width, clean.Height);
+
+        string? torsoFile = FindTaskLayerFile(verifiedDir, rawDir, "body_inner", "body_torso", "body");
+        string? armRFile = FindTaskLayerFile(verifiedDir, rawDir, "arm_r");
+        string? armLFile = FindTaskLayerFile(verifiedDir, rawDir, "arm_l");
+        string? headwearFile = FindTaskLayerFile(verifiedDir, rawDir, "headwear", "cat_ear", "hat");
+        string? backFile = FindTaskLayerFile(verifiedDir, rawDir, "back_hair", "hair_back");
+
+        string torsoOutName = torsoFile is not null ? Path.GetFileName(torsoFile) : "02_body_inner.png";
+        string armROutName = armRFile is not null ? Path.GetFileName(armRFile) : "03_arm_r.png";
+        string armLOutName = armLFile is not null ? Path.GetFileName(armLFile) : "04_arm_l.png";
+        string headwearOutName = headwearFile is not null ? Path.GetFileName(headwearFile) : "20_headwear_cat_ears.png";
+
+        PixelBbox refTorso = MeasureBitmapBounds(torsoFile);
+        PixelBbox refArmR = MeasureBitmapBounds(armRFile);
+        PixelBbox refArmL = MeasureBitmapBounds(armLFile);
+        PixelBbox refArms = refArmR.Union(refArmL);
+        PixelBbox refHeadwear = MeasureBitmapBounds(headwearFile);
+
+        int armSplitX = (!refArmR.IsEmpty && !refArmL.IsEmpty)
+            ? (int)MathF.Round((refArmR.Right + refArmL.X) * 0.5f)
+            : (!refTorso.IsEmpty ? (int)MathF.Round(refTorso.Center.X) : canvas.Width / 2);
+
+        using SKBitmap sheet = SourceIntakeAnalyzer.DecodeAsRgba8888(sheetImagePath);
+        SKBitmap[] cells = SliceGridAndKeyChroma(sheet, cols: 2, rows: 2, borderTrimPx: borderTrimPx);
+        List<string> written = [];
+
+        try
+        {
+            // Cell 0 -> main body/torso clothes slot (computes the shared uniform outfit transform!)
+            float sharedScale = 1f;
+            float sharedOffsetX = 0f;
+            float sharedOffsetY = 0f;
+            bool hasSharedTransform = false;
+
+            if (cells.Length > 0)
+            {
+                using SKBitmap alignedTorso = AlignOutfitPartToAnchor(
+                    cells[0],
+                    clean,
+                    refTorso,
+                    canvas,
+                    out sharedScale,
+                    out sharedOffsetX,
+                    out sharedOffsetY,
+                    out hasSharedTransform);
+                if (!SourceIntakeAnalyzer.ComputeSilhouetteMetrics(alignedTorso, out _, out _).IsEmpty)
+                {
+                    SourceIntakeAnalyzer.SavePng(alignedTorso, Path.Combine(outfitDir, torsoOutName));
+                    written.Add(torsoOutName);
+                }
+            }
+
+            // Cell 1 -> arms_outfit_pair: lock onto Cell 0's exact uniform scale & shoulder alignment
+            // so changing sleeve silhouettes (e.g. wide bell sleeves -> short maid puff sleeves)
+            // NEVER stretches arms or drags shoulders down to the waist!
+            if (cells.Length > 1)
+            {
+                using SKBitmap alignedArms = AlignArmsWithSharedTransform(
+                    cells[1],
+                    clean,
+                    refTorso,
+                    refArms,
+                    canvas,
+                    sharedScale,
+                    sharedOffsetX,
+                    sharedOffsetY,
+                    hasSharedTransform);
+                if (!SourceIntakeAnalyzer.ComputeSilhouetteMetrics(alignedArms, out _, out _).IsEmpty)
+                {
+                    (SKBitmap armR, SKBitmap armL, int actualSplit) = SplitLeftRightAtEmptiestColumn(alignedArms);
+                    armSplitX = actualSplit;
+                    using (armR)
+                    using (armL)
+                    {
+                        if (!SourceIntakeAnalyzer.ComputeSilhouetteMetrics(armR, out _, out _).IsEmpty)
+                        {
+                            SourceIntakeAnalyzer.SavePng(armR, Path.Combine(outfitDir, armROutName));
+                            written.Add(armROutName);
+                        }
+
+                        if (!SourceIntakeAnalyzer.ComputeSilhouetteMetrics(armL, out _, out _).IsEmpty)
+                        {
+                            SourceIntakeAnalyzer.SavePng(armL, Path.Combine(outfitDir, armLOutName));
+                            written.Add(armLOutName);
+                        }
+                    }
+                }
+            }
+
+            // Cell 2 -> matching outfit headwear / hairclip / ears slot (anchor by crown width & top edge
+            // so hanging maid ribbons never shrink cat ear scale!)
+            if (cells.Length > 2)
+            {
+                using SKBitmap alignedHeadwear = AlignHeadwearToAnchor(cells[2], clean, refHeadwear, canvas);
+                if (!SourceIntakeAnalyzer.ComputeSilhouetteMetrics(alignedHeadwear, out _, out _).IsEmpty)
+                {
+                    SourceIntakeAnalyzer.SavePng(alignedHeadwear, Path.Combine(outfitDir, headwearOutName));
+                    written.Add(headwearOutName);
+                }
+            }
+
+            // Cell 3 -> optional back accessory ONLY if cell has substantial non-empty content (>= 8% area)
+            if (cells.Length > 3)
+            {
+                PixelBbox rawCell3 = SourceIntakeAnalyzer.ComputeSilhouetteMetrics(cells[3], out _, out _);
+                float cellAreaRatio = (rawCell3.Width * rawCell3.Height) / (float)System.Math.Max(1, cells[3].Width * cells[3].Height);
+                if (!rawCell3.IsEmpty && cellAreaRatio >= 0.08f)
+                {
+                    PixelBbox refBack = MeasureBitmapBounds(backFile);
+                    using SKBitmap alignedBack = AlignOutfitPartToAnchor(cells[3], clean, refBack, canvas, out _, out _, out _, out _);
+                    if (!SourceIntakeAnalyzer.ComputeSilhouetteMetrics(alignedBack, out _, out _).IsEmpty)
+                    {
+                        SourceIntakeAnalyzer.SavePng(alignedBack, Path.Combine(outfitDir, "01_outfit_back_acc.png"));
+                        written.Add("01_outfit_back_acc.png");
+                    }
+                }
+            }
+
+            // Persist display metadata using AOT-safe JsonEncodedText escaping
+            string metaJson = $"{{\n  \"id\": \"{JsonEncodedText.Encode(safeSkinId)}\",\n  \"name\": \"{JsonEncodedText.Encode(safeSkinName)}\"\n}}\n";
+            File.WriteAllText(Path.Combine(outfitDir, "outfit.json"), metaJson, Encoding.UTF8);
+        }
+        finally
+        {
+            foreach (SKBitmap c in cells) c.Dispose();
+        }
+
+        if (written.Count == 0)
+        {
+            return new OutfitSwapAssemblyResult(
+                false,
+                safeSkinId,
+                safeSkinName,
+                Path.GetFullPath(outfitDir),
+                Path.GetFullPath(eskinPath),
+                written,
+                armSplitX,
+                "No replacement outfit layers were extracted from the 2x2 sheet.");
+        }
+
+        // Pack standalone incremental .eskin container if document.json already exists
+        string docPath = Path.Combine(taskDirectory, "document.json");
+        string packedMsg = string.Empty;
+        if (File.Exists(docPath))
+        {
+            RigOperationResult packRes = Workspace.RigPipelineService.PackSkinPackage(
+                taskDirectory,
+                safeSkinId,
+                safeSkinName,
+                outfitDir,
+                eskinPath,
+                atlasFormat);
+            packedMsg = $" {packRes.Message}";
+        }
+
+        return new OutfitSwapAssemblyResult(
+            true,
+            safeSkinId,
+            safeSkinName,
+            Path.GetFullPath(outfitDir),
+            Path.GetFullPath(eskinPath),
+            written,
+            armSplitX,
+            $"Assembled {written.Count} Pass-6 outfit layers into '{outfitDir}' (armSplitX={armSplitX}).{packedMsg}");
+    }
+
+    private static PixelBbox ResolveHeadCropBox(string taskDirectory, CanvasSize canvas, SKBitmap? faceBase)
+    {
+        // Prefer exact P1 whole_head layer if present so P5 matches P2/P3 1:1
+        string[] wholeHeadDirs =
+        [
+            Path.Combine(taskDirectory, "p1_layers"),
+            Path.Combine(taskDirectory, "passes", "p1"),
+            Path.Combine(taskDirectory, "crops")
+        ];
+        foreach (string dir in wholeHeadDirs)
+        {
+            if (!Directory.Exists(dir)) continue;
+            string? match = Directory.GetFiles(dir, "*.png")
+                .FirstOrDefault(f => Path.GetFileName(f).Contains("whole_head", StringComparison.OrdinalIgnoreCase) &&
+                                     !Path.GetFileName(f).StartsWith("_", StringComparison.Ordinal));
+            if (match is not null)
+            {
+                using SKBitmap wh = SourceIntakeAnalyzer.DecodeAsRgba8888(match);
+                PixelBbox whBounds = SourceIntakeAnalyzer.ComputeSilhouetteMetrics(wh, out _, out _);
+                if (!whBounds.IsEmpty)
+                {
+                    return ComputeCappedHeadCropBox(whBounds, canvas);
+                }
+            }
+        }
+
+        if (faceBase is not null)
+        {
+            PixelBbox fb = SourceIntakeAnalyzer.ComputeSilhouetteMetrics(faceBase, out _, out _);
+            if (!fb.IsEmpty)
+            {
+                int side = System.Math.Clamp((int)MathF.Ceiling(System.Math.Max(fb.Width, fb.Height) * 2.15f), 128, System.Math.Min(canvas.Width, canvas.Height));
+                int cx = (int)MathF.Round(fb.Center.X);
+                int cy = (int)MathF.Round(fb.Center.Y - (fb.Height * 0.10f));
+                int x = System.Math.Clamp(cx - (side / 2), 0, System.Math.Max(0, canvas.Width - side));
+                int y = System.Math.Clamp(cy - (side / 2), 0, System.Math.Max(0, canvas.Height - side));
+                return new PixelBbox(x, y, side, side);
+            }
+        }
+
+        int fallbackSide = System.Math.Min(canvas.Width, canvas.Height / 2);
+        return new PixelBbox((canvas.Width - fallbackSide) / 2, 0, fallbackSide, fallbackSide);
+    }
+
+    private static string? FindTaskLayerFile(string verifiedDir, string rawDir, params string[] tokens)
+    {
+        string[] dirs = [verifiedDir, rawDir];
+        foreach (string token in tokens)
+        {
+            foreach (string dir in dirs)
+            {
+                if (!Directory.Exists(dir)) continue;
+                string? found = Directory.GetFiles(dir, "*.png")
+                    .OrderBy(static f => f, StringComparer.OrdinalIgnoreCase)
+                    .FirstOrDefault(f =>
+                    {
+                        string name = Path.GetFileNameWithoutExtension(f);
+                        return !name.StartsWith("_", StringComparison.Ordinal) &&
+                               name.Contains(token, StringComparison.OrdinalIgnoreCase) &&
+                               !name.Contains("mouth_alt", StringComparison.OrdinalIgnoreCase);
+                    });
+                if (found is not null) return found;
+            }
+        }
+
+        return null;
+    }
+
+    private static PixelBbox MeasureBitmapBounds(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return PixelBbox.Empty;
+        using SKBitmap bmp = SourceIntakeAnalyzer.DecodeAsRgba8888(path);
+        return SourceIntakeAnalyzer.ComputeSilhouetteMetrics(bmp, out _, out _);
+    }
+
+    private static PixelBbox TryMeasureTaskLayerBounds(string verifiedDir, string rawDir, params string[] tokens) =>
+        MeasureBitmapBounds(FindTaskLayerFile(verifiedDir, rawDir, tokens));
+
+    private static void PurifyRosyBlushAlpha(SKBitmap blush)
+    {
+        Span<byte> px = SourceIntakeAnalyzer.GetPixelSpan(blush);
+        for (int i = 0; i < px.Length; i += 4)
+        {
+            byte a = px[i + 3];
+            if (a == 0) continue;
+            int r = px[i];
+            int g = px[i + 1];
+            int b = px[i + 2];
+            int redExcess = r - g;
+            if (redExcess <= 10)
+            {
+                // Strip any residual chroma-green / olive halo around soft blush edges
+                px[i] = px[i + 1] = px[i + 2] = px[i + 3] = 0;
+                continue;
+            }
+
+            // Reconstruct pure anime rosy-pink cheek pigment with smooth alpha proportional to redness
+            float strength = System.Math.Clamp((redExcess - 10) / 55f, 0f, 1f);
+            px[i] = 255;
+            px[i + 1] = (byte)System.Math.Clamp(g, 118, 172);
+            px[i + 2] = (byte)System.Math.Clamp(b, 138, 188);
+            px[i + 3] = (byte)System.Math.Clamp((int)MathF.Round(a * strength * 0.82f), 0, 220);
+        }
+    }
+
+    private static SKBitmap ShiftBitmap(SKBitmap src, int dx, int dy)
+    {
+        SKBitmap dst = new(new SKImageInfo(src.Width, src.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul));
+        Span<byte> dPx = SourceIntakeAnalyzer.GetPixelSpan(dst);
+        dPx.Clear();
+        ReadOnlySpan<byte> sPx = SourceIntakeAnalyzer.GetPixelSpan(src);
+        int w = src.Width;
+        int h = src.Height;
+        for (int y = 0; y < h; y++)
+        {
+            int ny = y + dy;
+            if ((uint)ny >= (uint)h) continue;
+            for (int x = 0; x < w; x++)
+            {
+                int nx = x + dx;
+                if ((uint)nx >= (uint)w) continue;
+                int sIdx = ((y * w) + x) * 4;
+                int dIdx = ((ny * w) + nx) * 4;
+                dPx[dIdx] = sPx[sIdx];
+                dPx[dIdx + 1] = sPx[sIdx + 1];
+                dPx[dIdx + 2] = sPx[sIdx + 2];
+                dPx[dIdx + 3] = sPx[sIdx + 3];
+            }
+        }
+
+        return dst;
+    }
+
+    private static SKBitmap AlignOutfitPartToAnchor(
+        SKBitmap cell,
+        SKBitmap cleanRef,
+        PixelBbox anchorBounds,
+        CanvasSize canvas,
+        out float uniformScale,
+        out float offsetX,
+        out float offsetY,
+        out bool validTransform)
+    {
+        uniformScale = 1f;
+        offsetX = 0f;
+        offsetY = 0f;
+        validTransform = false;
+
+        // 1. Try SIFT/ORB similarity registration first when visual structure closely matches the original pose
+        SKBitmap registered = RegisterQuadrantToReference(cleanRef, cell, out FeatureRegistrationResult reg, out double[]? fitted);
+        if (reg.Applied && reg.InlierCount >= 14 && reg.EstimatedScale is >= 0.78f and <= 1.28f && fitted is { Length: 6 })
+        {
+            PixelBbox regBounds = SourceIntakeAnalyzer.ComputeSilhouetteMetrics(registered, out _, out _);
+            if (!regBounds.IsEmpty && (anchorBounds.IsEmpty ||
+                (MathF.Abs(regBounds.Center.X - anchorBounds.Center.X) <= canvas.Width * 0.18f &&
+                 MathF.Abs(regBounds.Center.Y - anchorBounds.Center.Y) <= canvas.Height * 0.18f)))
+            {
+                uniformScale = MathF.Sqrt((float)((fitted[0] * fitted[0]) + (fitted[1] * fitted[1])));
+                offsetX = (float)fitted[2];
+                offsetY = (float)fitted[5];
+                validTransform = uniformScale > 0.1f;
+                return registered;
+            }
+        }
+
+        registered.Dispose();
+
+        // 2. Deterministic silhouette-anchored aspect-preserving fit (handles radically different costume designs/colors!)
+        PixelBbox srcBounds = SourceIntakeAnalyzer.ComputeSilhouetteMetrics(cell, out _, out _);
+        if (srcBounds.IsEmpty)
+        {
+            return new SKBitmap(new SKImageInfo(canvas.Width, canvas.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul));
+        }
+
+        if (anchorBounds.IsEmpty)
+        {
+            uniformScale = canvas.Height / (float)System.Math.Max(1, cell.Height);
+            validTransform = true;
+            return LayerQaVerifier.ResampleMitchell(cell, canvas.Width, canvas.Height);
+        }
+
+        float scaleH = anchorBounds.Height / (float)System.Math.Max(1, srcBounds.Height);
+        float scaleW = (anchorBounds.Width * 1.18f) / (float)System.Math.Max(1, srcBounds.Width);
+        float scale = System.Math.Min(scaleH, scaleW);
+        int dstW = System.Math.Clamp((int)MathF.Round(srcBounds.Width * scale), 1, canvas.Width);
+        int dstH = System.Math.Clamp((int)MathF.Round(srcBounds.Height * scale), 1, canvas.Height);
+        int dstX = System.Math.Clamp((int)MathF.Round(anchorBounds.Center.X - (dstW * 0.5f)), 0, System.Math.Max(0, canvas.Width - dstW));
+        int dstY = System.Math.Clamp((int)MathF.Round(anchorBounds.Center.Y - (dstH * 0.5f)), 0, System.Math.Max(0, canvas.Height - dstH));
+
+        uniformScale = scale;
+        offsetX = dstX - (srcBounds.X * scale);
+        offsetY = dstY - (srcBounds.Y * scale);
+        validTransform = true;
+
+        return PlaceScaledSubBitmap(cell, srcBounds, canvas, dstX, dstY, dstW, dstH);
+    }
+
+    private static SKBitmap AlignArmsWithSharedTransform(
+        SKBitmap cell,
+        SKBitmap cleanRef,
+        PixelBbox refTorso,
+        PixelBbox refArms,
+        CanvasSize canvas,
+        float sharedScale,
+        float sharedOffsetX,
+        float sharedOffsetY,
+        bool hasSharedTransform)
+    {
+        PixelBbox srcBounds = SourceIntakeAnalyzer.ComputeSilhouetteMetrics(cell, out _, out _);
+        if (srcBounds.IsEmpty)
+        {
+            return new SKBitmap(new SKImageInfo(canvas.Width, canvas.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul));
+        }
+
+        if (hasSharedTransform && sharedScale > 0.1f)
+        {
+            int dstW = System.Math.Clamp((int)MathF.Round(srcBounds.Width * sharedScale), 1, canvas.Width);
+            int dstH = System.Math.Clamp((int)MathF.Round(srcBounds.Height * sharedScale), 1, canvas.Height);
+            float mappedX = (srcBounds.X * sharedScale) + sharedOffsetX;
+            float mappedY = (srcBounds.Y * sharedScale) + sharedOffsetY;
+
+            // Check whether Cell 1 was drawn in-place relative to Cell 0 (top near shoulder/collar line).
+            // If drawn in-place, preserve exact Cell-0 shoulder lock; if drawn centered in the cell,
+            // anchor horizontally to refArms center and vertically to shoulder top while keeping Cell-0 scale!
+            float expectedTopY = !refArms.IsEmpty ? refArms.Y : (!refTorso.IsEmpty ? refTorso.Y : 0f);
+            bool inPlaceVertical = refTorso.IsEmpty || MathF.Abs(mappedY - expectedTopY) <= refTorso.Height * 0.20f;
+            float targetY = inPlaceVertical ? mappedY : expectedTopY;
+
+            // Keep horizontal shoulder alignment to Cell 0, gently nudging inward only if a fingertip clips canvas edge
+            float targetX = inPlaceVertical
+                ? mappedX
+                : (!refArms.IsEmpty ? refArms.Center.X - (dstW * 0.5f) : mappedX);
+
+            int dstX = System.Math.Clamp((int)MathF.Round(targetX), 0, System.Math.Max(0, canvas.Width - dstW));
+            int dstY = System.Math.Clamp((int)MathF.Round(targetY), 0, System.Math.Max(0, canvas.Height - dstH));
+            return PlaceScaledSubBitmap(cell, srcBounds, canvas, dstX, dstY, dstW, dstH);
+        }
+
+        return AlignOutfitPartToAnchor(cell, cleanRef, refArms, canvas, out _, out _, out _, out _);
+    }
+
+    private static SKBitmap AlignHeadwearToAnchor(
+        SKBitmap cell,
+        SKBitmap cleanRef,
+        PixelBbox refHeadwear,
+        CanvasSize canvas)
+    {
+        PixelBbox srcBounds = SourceIntakeAnalyzer.ComputeSilhouetteMetrics(cell, out _, out _);
+        if (srcBounds.IsEmpty)
+        {
+            return new SKBitmap(new SKImageInfo(canvas.Width, canvas.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul));
+        }
+
+        if (refHeadwear.IsEmpty)
+        {
+            return AlignOutfitPartToAnchor(cell, cleanRef, refHeadwear, canvas, out _, out _, out _, out _);
+        }
+
+        // Scale headwear primarily by crown width (allowing extra vertical room for dangling ribbons/headbands)
+        // and align top-center so cat ears stay exact original size and height!
+        float scaleW = (refHeadwear.Width * 1.02f) / (float)System.Math.Max(1, srcBounds.Width);
+        float scaleH = (refHeadwear.Height * 1.45f) / (float)System.Math.Max(1, srcBounds.Height);
+        float scale = System.Math.Min(scaleW, scaleH);
+
+        int dstW = System.Math.Clamp((int)MathF.Round(srcBounds.Width * scale), 1, canvas.Width);
+        int dstH = System.Math.Clamp((int)MathF.Round(srcBounds.Height * scale), 1, canvas.Height);
+        int dstX = System.Math.Clamp((int)MathF.Round(refHeadwear.Center.X - (dstW * 0.5f)), 0, System.Math.Max(0, canvas.Width - dstW));
+        int dstY = System.Math.Clamp(refHeadwear.Y, 0, System.Math.Max(0, canvas.Height - dstH));
+        return PlaceScaledSubBitmap(cell, srcBounds, canvas, dstX, dstY, dstW, dstH);
+    }
+
+    private static SKBitmap PlaceScaledSubBitmap(SKBitmap cell, PixelBbox srcBounds, CanvasSize canvas, int dstX, int dstY, int dstW, int dstH)
+    {
+        using SKBitmap tight = new(new SKImageInfo(srcBounds.Width, srcBounds.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul));
+        ReadOnlySpan<byte> sPx = SourceIntakeAnalyzer.GetPixelSpan(cell);
+        Span<byte> tPx = SourceIntakeAnalyzer.GetPixelSpan(tight);
+        int rowBytes = srcBounds.Width * 4;
+        for (int y = 0; y < srcBounds.Height; y++)
+        {
+            int srcOff = (((srcBounds.Y + y) * cell.Width) + srcBounds.X) * 4;
+            sPx.Slice(srcOff, rowBytes).CopyTo(tPx.Slice(y * rowBytes, rowBytes));
+        }
+
+        using SKBitmap resized = LayerQaVerifier.ResampleMitchell(tight, dstW, dstH);
+        SKBitmap placed = new(new SKImageInfo(canvas.Width, canvas.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul));
+        Span<byte> pPx = SourceIntakeAnalyzer.GetPixelSpan(placed);
+        pPx.Clear();
+
+        ReadOnlySpan<byte> rPx = SourceIntakeAnalyzer.GetPixelSpan(resized);
+        int dstRowBytes = dstW * 4;
+        for (int y = 0; y < dstH; y++)
+        {
+            int off = (((dstY + y) * canvas.Width) + dstX) * 4;
+            rPx.Slice(y * dstRowBytes, dstRowBytes).CopyTo(pPx.Slice(off, dstRowBytes));
+        }
+
+        return placed;
+    }
+
+    private static string SanitizeId(string raw)
+    {
+        StringBuilder sb = new();
+        foreach (char ch in raw.ToLowerInvariant())
+        {
+            if (char.IsAsciiLetterOrDigit(ch) || ch == '_') sb.Append(ch);
+            else if (ch is '-' or ' ') sb.Append('_');
+        }
+
+        string s = sb.ToString().Trim('_');
+        return string.IsNullOrEmpty(s) ? "outfit_alt" : s;
     }
 
     private static int FindEmptiestCenterColumn(ReadOnlySpan<byte> rgba, int w, int h)

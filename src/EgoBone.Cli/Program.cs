@@ -43,6 +43,8 @@ internal sealed class EgoBoneCommands
         string? includeLayers = null,
         string? excludeLayers = null,
         bool batch4Pass = true,
+        bool withExpressions = true,
+        string? outfitTheme = null,
         bool json = false)
     {
         SourceIntakeOptions options = new();
@@ -64,7 +66,7 @@ internal sealed class EgoBoneCommands
 
         TaskPlanManifest manifest = RigPipelineService.PlanTask(input, workspace, taskId, options);
         string? batchPlanPath = batch4Pass
-            ? Live2DBatchSplitToolkit.Write4PassBatchPlan(manifest.TaskDirectory, manifest.Canvas)
+            ? Live2DBatchSplitToolkit.Write4PassBatchPlan(manifest.TaskDirectory, manifest.Canvas, withExpressions, outfitTheme)
             : null;
         if (json)
         {
@@ -793,6 +795,147 @@ internal sealed class EgoBoneCommands
         {
             Console.WriteLine($"Exported {layerCount} grouped layers to Live2D PSD '{result.OutputPsdPath}'");
         }
+    }
+
+    /// <summary>
+    /// Runs a deterministic 9x9 pose-grid triangle orientation and stretch distortion audit on a rigged task.
+    /// </summary>
+    [Command("audit-mesh")]
+    public void AuditMesh([Argument] string taskDir, bool json = false)
+    {
+        MeshQualityAuditReport report = RigPipelineService.AuditMeshQuality(taskDir);
+        if (json)
+        {
+            Console.WriteLine(JsonSerializer.Serialize(report, EgoJsonContext.Default.MeshQualityAuditReport));
+        }
+        else
+        {
+            Console.WriteLine($"9x9 Mesh Audit [{(report.Passed ? "PASS" : "WARN")}] — Poses: {report.PosesEvaluated} | Meshes: {report.MeshesEvaluated} | Inverted: {report.InvertedTriangleCount} | MaxStretch: {report.MaxStretchRatio:F2}x");
+            foreach (string finding in report.Findings) Console.WriteLine($"  - {finding}");
+        }
+    }
+
+    /// <summary>
+    /// Pass 5 (One-Click Expression &amp; Sticker Kit): slices a 2x2 #00FF00 head-crop grid into
+    /// 21_blush_overlay, 22_mouth_alt, 23_eye_fx_overlay, and 24_emote_fx and optionally rebuilds the rig.
+    /// </summary>
+    [Command("assemble-expressions")]
+    public void AssembleExpressions(
+        [Argument] string taskDir,
+        string sheet,
+        string? cropBox = null,
+        int trim = 8,
+        bool rebuildRig = true,
+        bool json = false)
+    {
+        PixelBbox? explicitBox = null;
+        if (!string.IsNullOrWhiteSpace(cropBox))
+        {
+            int[] cb = [.. cropBox.Split(',').Select(int.Parse)];
+            explicitBox = new PixelBbox(cb[0], cb[1], cb[2], cb[3]);
+        }
+
+        ExpressionKitAssemblyResult result = Live2DBatchSplitToolkit.AssembleExpressionKitFromSheet(
+            taskDir,
+            sheet,
+            explicitBox,
+            trim);
+
+        if (rebuildRig && result.Success && File.Exists(Path.Combine(taskDir, "document.json")))
+        {
+            EgoDocument existing = RigPipelineService.LoadDocument(taskDir);
+            RigPipelineService.BuildRig(taskDir, existing.Name);
+        }
+
+        if (json)
+        {
+            Console.WriteLine(JsonSerializer.Serialize(result, EgoJsonContext.Default.ExpressionKitAssemblyResult));
+        }
+        else
+        {
+            Console.WriteLine(result.Guidance);
+        }
+    }
+
+    /// <summary>
+    /// Pass 6 (One-Click Outfit Swap): slices a 2x2 #00FF00 outfit grid (torso, arms pair, headwear, optional back acc),
+    /// aligns parts to the Live2D skeleton, packs an incremental .eskin package, and optionally embeds it in document.json.
+    /// </summary>
+    [Command("assemble-outfit")]
+    public void AssembleOutfit(
+        [Argument] string taskDir,
+        string sheet,
+        string skinId,
+        string skinName,
+        string? output = null,
+        string format = "webp",
+        int trim = 8,
+        bool rebuildRig = true,
+        bool json = false)
+    {
+        OutfitSwapAssemblyResult result = Live2DBatchSplitToolkit.AssembleOutfitSwapFromSheet(
+            taskDir,
+            sheet,
+            skinId,
+            skinName,
+            output,
+            format,
+            trim);
+
+        if (rebuildRig && result.Success && File.Exists(Path.Combine(taskDir, "document.json")))
+        {
+            EgoDocument existing = RigPipelineService.LoadDocument(taskDir);
+            RigPipelineService.BuildRig(taskDir, existing.Name);
+        }
+
+        if (json)
+        {
+            Console.WriteLine(JsonSerializer.Serialize(result, EgoJsonContext.Default.OutfitSwapAssemblyResult));
+        }
+        else
+        {
+            Console.WriteLine(result.Guidance);
+        }
+    }
+
+    /// <summary>
+    /// Packs an incremental hot-mountable .eskin (ESKN) outfit package from replacement slot PNG layers.
+    /// </summary>
+    [Command("pack-skin")]
+    public void PackSkin(
+        [Argument] string taskDir,
+        string skinId,
+        string skinName,
+        string layersDir,
+        string output,
+        string format = "webp",
+        bool json = false)
+    {
+        RigOperationResult result = RigPipelineService.PackSkinPackage(taskDir, skinId, skinName, layersDir, output, format);
+        if (json) Console.WriteLine(JsonSerializer.Serialize(result, EgoJsonContext.Default.RigOperationResult));
+        else Console.WriteLine(result.Message);
+    }
+
+    /// <summary>
+    /// Exports a task's animations into a portable cross-character .eanim (EANI) package.
+    /// </summary>
+    [Command("pack-anim")]
+    public void PackAnim([Argument] string taskDir, string output, bool json = false)
+    {
+        RigOperationResult result = RigPipelineService.PackAnimationPackage(taskDir, output);
+        if (json) Console.WriteLine(JsonSerializer.Serialize(result, EgoJsonContext.Default.RigOperationResult));
+        else Console.WriteLine(result.Message);
+    }
+
+    /// <summary>
+    /// Retargets and imports a portable .eanim (EANI) package into a task's document.json (with checkpoint).
+    /// </summary>
+    [Command("import-anim")]
+    public void ImportAnim([Argument] string taskDir, [Argument] string eanimFile, bool json = false)
+    {
+        RigOperationResult result = RigPipelineService.ImportAnimationPackage(taskDir, eanimFile);
+        if (json) Console.WriteLine(JsonSerializer.Serialize(result, EgoJsonContext.Default.RigOperationResult));
+        else Console.WriteLine(result.Message);
     }
 
     /// <summary>

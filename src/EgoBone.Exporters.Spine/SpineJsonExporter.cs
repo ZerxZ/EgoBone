@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Numerics;
 using System.Text;
 using System.Text.Json;
 using EgoBone.Core.Intake;
@@ -53,23 +54,48 @@ public static class SpineJsonExporter
             : rawDir;
 
         Dictionary<string, string> pngBySlot = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string> pngByMeshName = new(StringComparer.OrdinalIgnoreCase);
         if (Directory.Exists(sourceDir))
         {
             foreach (string file in Directory.GetFiles(sourceDir, "*.png"))
             {
                 string slotKey = StripNumericPrefix(Path.GetFileNameWithoutExtension(file));
                 pngBySlot[slotKey] = file;
+                pngByMeshName[$"{slotKey}_mesh"] = file;
+            }
+        }
+
+        string outfitsRoot = Path.Combine(taskDirectory, "outfits");
+        if (Directory.Exists(outfitsRoot))
+        {
+            foreach (string outfitDir in Directory.GetDirectories(outfitsRoot))
+            {
+                string skinId = Path.GetFileName(outfitDir);
+                foreach (string file in Directory.GetFiles(outfitDir, "*.png"))
+                {
+                    string slotKey = StripNumericPrefix(Path.GetFileNameWithoutExtension(file));
+                    pngByMeshName[$"skin_{skinId}_{slotKey}_mesh"] = file;
+                }
             }
         }
 
         List<AtlasSourceSprite> sprites = [];
         try
         {
+            string cleanSource = Path.Combine(taskDirectory, "00_source_clean.png");
             foreach (EgoMeshAttachment mesh in doc.Meshes)
             {
-                if (!pngBySlot.TryGetValue(mesh.SlotId, out string? pngPath))
+                if (!pngByMeshName.TryGetValue(mesh.Name, out string? pngPath) &&
+                    !pngBySlot.TryGetValue(mesh.SlotId, out pngPath))
                 {
-                    continue;
+                    if (doc.Meshes.Count == 1 && File.Exists(cleanSource))
+                    {
+                        pngPath = cleanSource;
+                    }
+                    else
+                    {
+                        continue;
+                    }
                 }
 
                 using SKBitmap full = SourceIntakeAnalyzer.DecodeAsRgba8888(pngPath);
@@ -219,7 +245,11 @@ public static class SpineJsonExporter
                 w.WriteString("color", slot.ColorHex.ToLowerInvariant());
             }
 
-            if (!string.IsNullOrEmpty(slot.AttachmentName))
+            bool hiddenInSetupPose =
+                slot.Id.Contains("closed", StringComparison.OrdinalIgnoreCase) ||
+                slot.ColorHex.EndsWith("00", StringComparison.OrdinalIgnoreCase);
+
+            if (!hiddenInSetupPose && !string.IsNullOrEmpty(slot.AttachmentName))
             {
                 w.WriteString("attachment", slot.AttachmentName);
             }
@@ -295,7 +325,147 @@ public static class SpineJsonExporter
             w.WriteEndArray();
         }
 
-        // 5. skins (default skin with mesh attachments)
+        // Precompute bone world & inverse-world matrices (row-vector right multiplication)
+        // so Spine mesh vertices are emitted in exact Spine bone-local / weighted coordinate space.
+        Dictionary<string, int> boneIdxById = new(StringComparer.Ordinal);
+        for (int i = 0; i < doc.Bones.Count; i++)
+        {
+            boneIdxById[doc.Bones[i].Id] = i;
+        }
+
+        Matrix3x2[] boneWorlds = new Matrix3x2[doc.Bones.Count];
+        Matrix3x2[] invBoneWorlds = new Matrix3x2[doc.Bones.Count];
+        bool[] resolved = new bool[doc.Bones.Count];
+
+        Matrix3x2 ResolveWorld(int index)
+        {
+            if (resolved[index]) return boneWorlds[index];
+            EgoBoneNode b = doc.Bones[index];
+            Matrix3x2 local = b.LocalTransform.ToMatrix3x2();
+            Matrix3x2 world = (!string.IsNullOrEmpty(b.ParentId) && boneIdxById.TryGetValue(b.ParentId, out int pIdx))
+                ? local * ResolveWorld(pIdx)
+                : local;
+            boneWorlds[index] = world;
+            invBoneWorlds[index] = Matrix3x2.Invert(world, out Matrix3x2 inv) ? inv : Matrix3x2.Identity;
+            resolved[index] = true;
+            return world;
+        }
+
+        for (int i = 0; i < doc.Bones.Count; i++)
+        {
+            ResolveWorld(i);
+        }
+
+        Dictionary<string, int> slotBoneIdxBySlotId = new(StringComparer.Ordinal);
+        foreach (EgoSlot slot in doc.Slots)
+        {
+            slotBoneIdxBySlotId[slot.Id] = boneIdxById.GetValueOrDefault(slot.BoneId, 0);
+        }
+
+        // 5. skins (default skin + any additional EgoSkin outfits)
+        void WriteMeshAttachment(EgoMeshAttachment mesh)
+        {
+            w.WriteStartObject(mesh.Name);
+            w.WriteString("type", "mesh");
+
+            // Compute region-local [0..1] UVs matching Spine's .atlas region coordinate convention
+            float minX = float.MaxValue, maxX = float.MinValue;
+            float minY = float.MaxValue, maxY = float.MinValue;
+            foreach (EgoMeshVertex v in mesh.Vertices)
+            {
+                if (v.Position.X < minX) minX = v.Position.X;
+                if (v.Position.X > maxX) maxX = v.Position.X;
+                if (v.Position.Y < minY) minY = v.Position.Y;
+                if (v.Position.Y > maxY) maxY = v.Position.Y;
+            }
+
+            float spanX = System.Math.Max(1e-3f, maxX - minX);
+            float spanY = System.Math.Max(1e-3f, maxY - minY);
+
+            w.WriteStartArray("uvs");
+            foreach (EgoMeshVertex v in mesh.Vertices)
+            {
+                float u = System.Math.Clamp((v.Position.X - minX) / spanX, 0f, 1f);
+                // Spine texture V=0 at top of region, V=1 at bottom; EgoBone world +Y is UP
+                float vCoord = System.Math.Clamp((maxY - v.Position.Y) / spanY, 0f, 1f);
+                w.WriteNumberValue(Round5(u));
+                w.WriteNumberValue(Round5(vCoord));
+            }
+            w.WriteEndArray();
+
+            w.WriteStartArray("triangles");
+            foreach (int triIdx in mesh.Triangles)
+            {
+                w.WriteNumberValue(triIdx);
+            }
+            w.WriteEndArray();
+
+            int slotBoneIdx = slotBoneIdxBySlotId.GetValueOrDefault(mesh.SlotId, 0);
+            bool isWeighted = doc.Bones.Count > 0 && mesh.Vertices.Any(v =>
+                v.Weights is { Length: > 1 } ||
+                (v.Weights is { Length: 1 } && v.Weights[0].BoneIndex != slotBoneIdx && (uint)v.Weights[0].BoneIndex < (uint)doc.Bones.Count));
+
+            w.WriteStartArray("vertices");
+            if (isWeighted)
+            {
+                foreach (EgoMeshVertex v in mesh.Vertices)
+                {
+                    Vector2 worldPt = new(v.Position.X, v.Position.Y);
+                    BoneWeight[] weights = v.Weights is { Length: > 0 } ? v.Weights : [new BoneWeight(slotBoneIdx, 1f)];
+                    int validCount = 0;
+                    foreach (BoneWeight bw in weights)
+                    {
+                        if ((uint)bw.BoneIndex < (uint)doc.Bones.Count && bw.Weight > 1e-4f) validCount++;
+                    }
+
+                    if (validCount == 0)
+                    {
+                        Vector2 localPt = doc.Bones.Count > 0 ? Vector2.Transform(worldPt, invBoneWorlds[slotBoneIdx]) : worldPt;
+                        w.WriteNumberValue(1);
+                        w.WriteNumberValue(slotBoneIdx);
+                        w.WriteNumberValue(Round2(localPt.X));
+                        w.WriteNumberValue(Round2(localPt.Y));
+                        w.WriteNumberValue(1f);
+                    }
+                    else
+                    {
+                        w.WriteNumberValue(validCount);
+                        foreach (BoneWeight bw in weights)
+                        {
+                            if ((uint)bw.BoneIndex >= (uint)doc.Bones.Count || bw.Weight <= 1e-4f) continue;
+                            Vector2 localPt = Vector2.Transform(worldPt, invBoneWorlds[bw.BoneIndex]);
+                            w.WriteNumberValue(bw.BoneIndex);
+                            w.WriteNumberValue(Round2(localPt.X));
+                            w.WriteNumberValue(Round2(localPt.Y));
+                            w.WriteNumberValue(Round4(bw.Weight));
+                        }
+                    }
+                }
+            }
+            else
+            {
+                Matrix3x2 invSlot = doc.Bones.Count > 0 ? invBoneWorlds[slotBoneIdx] : Matrix3x2.Identity;
+                foreach (EgoMeshVertex v in mesh.Vertices)
+                {
+                    Vector2 localPt = Vector2.Transform(new Vector2(v.Position.X, v.Position.Y), invSlot);
+                    w.WriteNumberValue(Round2(localPt.X));
+                    w.WriteNumberValue(Round2(localPt.Y));
+                }
+            }
+            w.WriteEndArray();
+
+            w.WriteNumber("hull", mesh.Vertices.Count);
+            w.WriteNumber("width", mesh.Region.Width > 0 ? mesh.Region.Width : (int)MathF.Round(spanX));
+            w.WriteNumber("height", mesh.Region.Height > 0 ? mesh.Region.Height : (int)MathF.Round(spanY));
+            w.WriteEndObject();
+        }
+
+        Dictionary<string, EgoMeshAttachment> meshByName = new(StringComparer.Ordinal);
+        foreach (EgoMeshAttachment m in doc.Meshes)
+        {
+            meshByName[m.Name] = m;
+        }
+
         w.WriteStartArray("skins");
         w.WriteStartObject();
         w.WriteString("name", "default");
@@ -306,42 +476,35 @@ public static class SpineJsonExporter
             w.WriteStartObject(bySlot.Key);
             foreach (EgoMeshAttachment mesh in bySlot)
             {
-                w.WriteStartObject(mesh.Name);
-                w.WriteString("type", "mesh");
-
-                w.WriteStartArray("uvs");
-                foreach (EgoMeshVertex v in mesh.Vertices)
-                {
-                    w.WriteNumberValue(Round5(v.Uv.X));
-                    w.WriteNumberValue(Round5(v.Uv.Y));
-                }
-                w.WriteEndArray();
-
-                w.WriteStartArray("triangles");
-                foreach (int triIdx in mesh.Triangles)
-                {
-                    w.WriteNumberValue(triIdx);
-                }
-                w.WriteEndArray();
-
-                w.WriteStartArray("vertices");
-                foreach (EgoMeshVertex v in mesh.Vertices)
-                {
-                    w.WriteNumberValue(Round2(v.Position.X));
-                    w.WriteNumberValue(Round2(v.Position.Y));
-                }
-                w.WriteEndArray();
-
-                w.WriteNumber("hull", mesh.Vertices.Count);
-                w.WriteNumber("width", mesh.Region.Width);
-                w.WriteNumber("height", mesh.Region.Height);
-                w.WriteEndObject();
+                WriteMeshAttachment(mesh);
             }
             w.WriteEndObject();
         }
 
         w.WriteEndObject(); // attachments
         w.WriteEndObject(); // default skin
+
+        foreach (EgoSkin skin in doc.Skins)
+        {
+            if (string.Equals(skin.Id, "default", StringComparison.OrdinalIgnoreCase)) continue;
+            w.WriteStartObject();
+            w.WriteString("name", skin.Id);
+            w.WriteStartObject("attachments");
+            foreach ((string slotId, string attachmentName) in skin.SlotAttachments)
+            {
+                if (string.IsNullOrEmpty(attachmentName) || !meshByName.TryGetValue(attachmentName, out EgoMeshAttachment? mesh))
+                {
+                    continue;
+                }
+
+                w.WriteStartObject(slotId);
+                WriteMeshAttachment(mesh);
+                w.WriteEndObject();
+            }
+            w.WriteEndObject();
+            w.WriteEndObject();
+        }
+
         w.WriteEndArray();  // skins
 
         // 6. animations (dialect-accurate rotate keyframe keys & Bezier curve formats)
@@ -368,8 +531,10 @@ public static class SpineJsonExporter
                     };
 
                     w.WriteStartArray(propName);
-                    foreach (EgoKeyframe kf in timeline.Keyframes)
+                    for (int ki = 0; ki < timeline.Keyframes.Count; ki++)
                     {
+                        EgoKeyframe kf = timeline.Keyframes[ki];
+                        EgoKeyframe? nextKf = ki + 1 < timeline.Keyframes.Count ? timeline.Keyframes[ki + 1] : null;
                         w.WriteStartObject();
                         if (kf.TimeSeconds > 0f)
                         {
@@ -388,7 +553,7 @@ public static class SpineJsonExporter
                             w.WriteNumber("y", Round3(kf.ValueY));
                         }
 
-                        WriteCurve(w, kf, dialect);
+                        WriteCurve(w, kf, nextKf, timeline.TargetType, dialect);
                         w.WriteEndObject();
                     }
                     w.WriteEndArray();
@@ -405,7 +570,12 @@ public static class SpineJsonExporter
         w.WriteEndObject(); // root
     }
 
-    private static void WriteCurve(Utf8JsonWriter w, EgoKeyframe kf, SpineDialect dialect)
+    private static void WriteCurve(
+        Utf8JsonWriter w,
+        EgoKeyframe kf,
+        EgoKeyframe? nextKf,
+        EgoTimelineTarget targetType,
+        SpineDialect dialect)
     {
         if (kf.Curve == EgoCurveType.Stepped)
         {
@@ -413,14 +583,14 @@ public static class SpineJsonExporter
             return;
         }
 
-        if (kf.Curve != EgoCurveType.Bezier || kf.BezierHandles is not { Length: 4 } h)
+        if (kf.Curve != EgoCurveType.Bezier || kf.BezierHandles is not { Length: 4 } h || nextKf is null)
         {
             return;
         }
 
         if (dialect == SpineDialect.V3_8)
         {
-            // Spine 3.8.99: scalar "curve" (cx1) + "c2" (cy1), "c3" (cx2), "c4" (cy2)
+            // Spine 3.8.99: normalized scalar "curve" (cx1) + "c2" (cy1), "c3" (cx2), "c4" (cy2)
             w.WriteNumber("curve", Round4(h[0]));
             w.WriteNumber("c2", Round4(h[1]));
             w.WriteNumber("c3", Round4(h[2]));
@@ -428,12 +598,32 @@ public static class SpineJsonExporter
         }
         else
         {
-            // Spine 4.1 / 4.2 / 4.3: 4-float array "curve": [cx1, cy1, cx2, cy2]
+            // Spine 4.1 / 4.2 / 4.3 official SkeletonJson spec:
+            // Control points are in actual keyframe time/value units:
+            //   1-axis (rotate): 4 floats [cx1, cy1, cx2, cy2]
+            //   2-axis (translate/scale): 8 floats [cx1x, cy1x, cx2x, cy2x, cx1y, cy1y, cx2y, cy2y]
+            float dt = nextKf.TimeSeconds - kf.TimeSeconds;
+            float cx1 = kf.TimeSeconds + (h[0] * dt);
+            float cx2 = kf.TimeSeconds + (h[2] * dt);
+            float cy1x = kf.ValueX + (h[1] * (nextKf.ValueX - kf.ValueX));
+            float cy2x = kf.ValueX + (h[3] * (nextKf.ValueX - kf.ValueX));
+
             w.WriteStartArray("curve");
-            w.WriteNumberValue(Round4(h[0]));
-            w.WriteNumberValue(Round4(h[1]));
-            w.WriteNumberValue(Round4(h[2]));
-            w.WriteNumberValue(Round4(h[3]));
+            w.WriteNumberValue(Round4(cx1));
+            w.WriteNumberValue(Round4(cy1x));
+            w.WriteNumberValue(Round4(cx2));
+            w.WriteNumberValue(Round4(cy2x));
+
+            if (targetType is EgoTimelineTarget.Translate or EgoTimelineTarget.Scale)
+            {
+                float cy1y = kf.ValueY + (h[1] * (nextKf.ValueY - kf.ValueY));
+                float cy2y = kf.ValueY + (h[3] * (nextKf.ValueY - kf.ValueY));
+                w.WriteNumberValue(Round4(cx1));
+                w.WriteNumberValue(Round4(cy1y));
+                w.WriteNumberValue(Round4(cx2));
+                w.WriteNumberValue(Round4(cy2y));
+            }
+
             w.WriteEndArray();
         }
     }

@@ -26,10 +26,17 @@ namespace EgoBone.Core.Models;
 [JsonSerializable(typeof(CropWindowSpec))]
 [JsonSerializable(typeof(FeatureRegistrationResult))]
 [JsonSerializable(typeof(RearHairAuditResult))]
+[JsonSerializable(typeof(ExpressionKitAssemblyResult))]
+[JsonSerializable(typeof(OutfitSwapAssemblyResult))]
+[JsonSerializable(typeof(EgoExpressionPreset))]
+[JsonSerializable(typeof(EgoSkin))]
+[JsonSerializable(typeof(EgoSkinPackage))]
+[JsonSerializable(typeof(EgoAnimationPackage))]
+[JsonSerializable(typeof(MeshQualityAuditReport))]
 public partial class EgoJsonContext : JsonSerializerContext;
 
 /// <summary>
-/// Compact (non-indented) source-generated context for embedding UTF-8 JSON inside .ebone binaries.
+/// Compact (non-indented) source-generated context for embedding UTF-8 JSON inside .ebone / .eskin / .eanim binaries.
 /// </summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
@@ -37,4 +44,6 @@ public partial class EgoJsonContext : JsonSerializerContext;
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     UseStringEnumConverter = true)]
 [JsonSerializable(typeof(EgoDocument))]
+[JsonSerializable(typeof(EgoSkinPackage))]
+[JsonSerializable(typeof(EgoAnimationPackage))]
 public partial class EgoCompactJsonContext : JsonSerializerContext;

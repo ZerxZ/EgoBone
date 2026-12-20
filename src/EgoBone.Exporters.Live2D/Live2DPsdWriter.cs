@@ -155,6 +155,37 @@ public static class Live2DPsdWriter
             });
         }
 
+        // Export Pass-6 outfit swap layers into dedicated Live2D Cubism Outfit_<skinId> folders
+        string outfitsRoot = Path.Combine(taskDirectory, "outfits");
+        if (Directory.Exists(outfitsRoot))
+        {
+            foreach (string outfitDir in Directory.GetDirectories(outfitsRoot).OrderBy(static d => d, StringComparer.OrdinalIgnoreCase))
+            {
+                string skinId = Path.GetFileName(outfitDir);
+                foreach (string png in Directory.GetFiles(outfitDir, "*.png").OrderBy(static f => f, StringComparer.OrdinalIgnoreCase))
+                {
+                    string stem = Path.GetFileNameWithoutExtension(png);
+                    int idx = stem.IndexOf('_');
+                    string partName = idx > 0 && stem[..idx].All(char.IsDigit) ? stem[(idx + 1)..] : stem;
+                    using SKBitmap bmp = SourceIntakeAnalyzer.DecodeAsRgba8888(png);
+                    PixelBbox bounds = SourceIntakeAnalyzer.ComputeSilhouetteMetrics(bmp, out _, out _);
+                    if (bounds.IsEmpty) continue;
+
+                    exportLayers.Add(new PsdExportLayer
+                    {
+                        Name = $"{partName}_{skinId}",
+                        FolderGroup = $"Outfit_{skinId}",
+                        Top = bounds.Y,
+                        Left = bounds.X,
+                        Width = bounds.Width,
+                        Height = bounds.Height,
+                        Opacity = 255,
+                        RgbaPixels = ExtractCroppedRgba(bmp, bounds)
+                    });
+                }
+            }
+        }
+
         WriteToFile(outputPsdPath, doc.Canvas, exportLayers, groupByFolder: true);
         return exportLayers.Count;
     }
@@ -173,30 +204,34 @@ public static class Live2DPsdWriter
             return records;
         }
 
-        // Preserve first-seen folder order (bottom-to-top Z order in PSD)
-        List<string> folderOrder = [];
-        Dictionary<string, List<PsdExportLayer>> byFolder = new(StringComparer.Ordinal);
+        // Group CONSECUTIVE runs of layers sharing FolderGroup so strict bottom-to-top Z-order
+        // is 100% preserved (a foreground arm or front bangs will NEVER be pulled behind lower layers).
+        List<(string FolderName, List<PsdExportLayer> Layers)> runs = [];
+        Dictionary<string, int> seenCounts = new(StringComparer.Ordinal);
         foreach (PsdExportLayer layer in layers)
         {
-            string folder = string.IsNullOrWhiteSpace(layer.FolderGroup) ? "Body" : layer.FolderGroup;
-            if (!byFolder.TryGetValue(folder, out List<PsdExportLayer>? list))
+            string baseFolder = string.IsNullOrWhiteSpace(layer.FolderGroup) ? "Body" : layer.FolderGroup;
+            if (runs.Count > 0 && string.Equals(runs[^1].FolderName, baseFolder, StringComparison.Ordinal))
             {
-                list = [];
-                byFolder[folder] = list;
-                folderOrder.Add(folder);
+                runs[^1].Layers.Add(layer);
             }
-
-            list.Add(layer);
+            else
+            {
+                int count = seenCounts.GetValueOrDefault(baseFolder, 0);
+                seenCounts[baseFolder] = count + 1;
+                string runName = count == 0 ? baseFolder : $"{baseFolder}_Front{(count > 1 ? count.ToString() : string.Empty)}";
+                runs.Add((runName, [layer]));
+            }
         }
 
         // In PSD bottom-to-top storage order:
         //   1. Bounding section divider (lsct type=3, "</Layer group>")
         //   2. Child image layers (bottom -> top)
         //   3. Folder header (lsct type=1, open folder with folder name)
-        foreach (string folder in folderOrder)
+        foreach ((string folder, List<PsdExportLayer> children) in runs)
         {
             records.Add(CreateFolderMarkerRecord("</Layer group>", sectionDividerType: 3));
-            foreach (PsdExportLayer child in byFolder[folder])
+            foreach (PsdExportLayer child in children)
             {
                 records.Add(CreateImageRecord(child));
             }

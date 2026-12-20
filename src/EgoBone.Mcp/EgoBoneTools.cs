@@ -31,7 +31,9 @@ public sealed class EgoBoneTools
         [Description("Optional workspace root directory (defaults to EGOBONE_WORKSPACE or ./workspace).")] string? workspaceRoot = null,
         [Description("Optional explicit task ID.")] string? taskId = null,
         [Description("Optional comma-separated optional layers to force-include (e.g. tail,wings,ahoge).")] string? includeLayers = null,
-        [Description("Optional comma-separated optional layers to force-exclude.")] string? excludeLayers = null)
+        [Description("Optional comma-separated optional layers to force-exclude.")] string? excludeLayers = null,
+        [Description("Whether to include Pass-5 one-click expression/sticker kit in batch_4pass_plan.json (default true).")] bool withExpressions = true,
+        [Description("Optional Pass-6 one-click outfit swap theme label (e.g. 'cozy_cyber_maid').")] string? outfitTheme = null)
     {
         SourceIntakeOptions options = new();
         if (!string.IsNullOrWhiteSpace(includeLayers))
@@ -55,6 +57,7 @@ public sealed class EgoBoneTools
             ResolveWorkspace(workspaceRoot),
             taskId,
             options);
+        Live2DBatchSplitToolkit.Write4PassBatchPlan(manifest.TaskDirectory, manifest.Canvas, withExpressions, outfitTheme);
         return JsonSerializer.Serialize(manifest, McpJsonContext.Default.TaskPlanManifest);
     }
 
@@ -253,5 +256,109 @@ public sealed class EgoBoneTools
         }
 
         return JsonSerializer.Serialize(audit, McpJsonContext.Default.RearHairAuditResult);
+    }
+
+    [McpServerTool(Name = "egobone_audit_mesh", Title = "Run 9x9 Pose Mesh Orientation & Distortion Audit", Destructive = false)]
+    [Description("Evaluates all meshes across a 9x9 ParamAngleX/Y pose grid to detect inverted triangles (negative signed area), degenerate collapses, and extreme stretch distortion before export.")]
+    public static string AuditMesh(
+        [Description("Task directory containing document.json.")] string taskDirectory)
+    {
+        MeshQualityAuditReport report = RigPipelineService.AuditMeshQuality(taskDirectory);
+        return JsonSerializer.Serialize(report, McpJsonContext.Default.MeshQualityAuditReport);
+    }
+
+    [McpServerTool(Name = "egobone_pack_skin", Title = "Pack Incremental Hot-Mountable .eskin Outfit", Destructive = false)]
+    [Description("Packs replacement slot PNGs into a CRC32-verified incremental .eskin (ESKN) outfit container reusing the task's existing skeleton and multi-bone LBS weights.")]
+    public static string PackSkin(
+        [Description("Task directory containing document.json.")] string taskDirectory,
+        [Description("Unique skin ID (e.g. 'summer_dress').")] string skinId,
+        [Description("Display name for the outfit skin.")] string skinName,
+        [Description("Directory containing replacement slot PNGs named by slot ID.")] string overrideLayersDir,
+        [Description("Destination .eskin output file path.")] string outputEskinPath,
+        [Description("Atlas encoding format: 'webp' (default) or 'png'.")] string atlasFormat = "webp")
+    {
+        RigOperationResult result = RigPipelineService.PackSkinPackage(taskDirectory, skinId, skinName, overrideLayersDir, outputEskinPath, atlasFormat);
+        return JsonSerializer.Serialize(result, McpJsonContext.Default.RigOperationResult);
+    }
+
+    [McpServerTool(Name = "egobone_pack_anim", Title = "Pack Portable Cross-Character .eanim Animation Pack", Destructive = false)]
+    [Description("Exports a task's animation timelines into a CRC32-verified portable .eanim (EANI) container for cross-character retargeting.")]
+    public static string PackAnim(
+        [Description("Task directory containing document.json.")] string taskDirectory,
+        [Description("Destination .eanim output file path.")] string outputEanimPath)
+    {
+        RigOperationResult result = RigPipelineService.PackAnimationPackage(taskDirectory, outputEanimPath);
+        return JsonSerializer.Serialize(result, McpJsonContext.Default.RigOperationResult);
+    }
+
+    [McpServerTool(Name = "egobone_assemble_expressions", Title = "Assemble Pass-5 One-Click Expression & Sticker Kit", Destructive = false)]
+    [Description("Pass 5 Live2D split extension: slices a 2x2 #00FF00 expression-kit grid (blush_overlay, mouth_alt, eye_fx_overlay, emote_fx) aligned to the P2/P3 head crop, masks blush inside face_base, snaps mouth/eye FX to feature anchors, and optionally rebuilds document.json with 12 bound expressions.")]
+    public static string AssembleExpressions(
+        [Description("Task directory containing 00_source_clean.png and Live2D layers.")] string taskDirectory,
+        [Description("Path to the generated 2x2 Pass-5 expression-kit PNG sheet.")] string sheetImagePath,
+        [Description("Optional explicit head crop box 'x,y,w,h' (auto-resolved from P1 whole_head or face_base when omitted).")] string? cropBox = null,
+        [Description("Border trim pixels around grid dividers (default 8).")] int borderTrimPx = 8,
+        [Description("Whether to rebuild document.json automatically when already rigged (default true).")] bool rebuildRig = true)
+    {
+        PixelBbox? explicitBox = null;
+        if (!string.IsNullOrWhiteSpace(cropBox))
+        {
+            int[] cb = [.. cropBox.Split(',').Select(int.Parse)];
+            explicitBox = new PixelBbox(cb[0], cb[1], cb[2], cb[3]);
+        }
+
+        ExpressionKitAssemblyResult result = Live2DBatchSplitToolkit.AssembleExpressionKitFromSheet(
+            taskDirectory,
+            sheetImagePath,
+            explicitBox,
+            borderTrimPx);
+
+        if (rebuildRig && result.Success && File.Exists(Path.Combine(taskDirectory, "document.json")))
+        {
+            EgoDocument existing = RigPipelineService.LoadDocument(taskDirectory);
+            RigPipelineService.BuildRig(taskDirectory, existing.Name);
+        }
+
+        return JsonSerializer.Serialize(result, McpJsonContext.Default.ExpressionKitAssemblyResult);
+    }
+
+    [McpServerTool(Name = "egobone_assemble_outfit", Title = "Assemble Pass-6 One-Click Outfit Swap (.eskin + Embedded Skin)", Destructive = false)]
+    [Description("Pass 6 Live2D split extension: slices a 2x2 #00FF00 outfit-swap grid (torso_clothes, arms_pair, headwear, optional back_acc), aligns parts to skeleton anchors, splits arms into 03_arm_r + 04_arm_l, packs a hot-mountable .eskin package, and optionally embeds the new skin into document.json.")]
+    public static string AssembleOutfit(
+        [Description("Task directory containing 00_source_clean.png and Live2D layers.")] string taskDirectory,
+        [Description("Path to the generated 2x2 Pass-6 outfit-swap PNG sheet.")] string sheetImagePath,
+        [Description("Unique skin identifier (e.g. 'cozy_cyber_maid').")] string skinId,
+        [Description("Human-readable outfit skin display name.")] string skinName,
+        [Description("Optional output .eskin path (defaults to exports/<skinId>.eskin).")] string? outputEskinPath = null,
+        [Description("Atlas format for .eskin ('webp' or 'png').")] string atlasFormat = "webp",
+        [Description("Border trim pixels around grid dividers (default 8).")] int borderTrimPx = 8,
+        [Description("Whether to rebuild document.json so the outfit is also embedded directly into .ebone / Spine / PSD exports (default true).")] bool rebuildRig = true)
+    {
+        OutfitSwapAssemblyResult result = Live2DBatchSplitToolkit.AssembleOutfitSwapFromSheet(
+            taskDirectory,
+            sheetImagePath,
+            skinId,
+            skinName,
+            outputEskinPath,
+            atlasFormat,
+            borderTrimPx);
+
+        if (rebuildRig && result.Success && File.Exists(Path.Combine(taskDirectory, "document.json")))
+        {
+            EgoDocument existing = RigPipelineService.LoadDocument(taskDirectory);
+            RigPipelineService.BuildRig(taskDirectory, existing.Name);
+        }
+
+        return JsonSerializer.Serialize(result, McpJsonContext.Default.OutfitSwapAssemblyResult);
+    }
+
+    [McpServerTool(Name = "egobone_import_anim", Title = "Import & Retarget .eanim Pack onto Task", Destructive = false)]
+    [Description("Verifies CRC32, retargets a portable .eanim animation pack to the target task's framing and skeleton, saves a pre-edit checkpoint, and merges timelines into document.json.")]
+    public static string ImportAnim(
+        [Description("Task directory containing document.json.")] string taskDirectory,
+        [Description("Path to portable .eanim container.")] string eanimPath)
+    {
+        RigOperationResult result = RigPipelineService.ImportAnimationPackage(taskDirectory, eanimPath);
+        return JsonSerializer.Serialize(result, McpJsonContext.Default.RigOperationResult);
     }
 }

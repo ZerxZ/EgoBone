@@ -49,5 +49,8 @@ public sealed record McpSpineExportEnvelope(
 [JsonSerializable(typeof(McpSpineExportEnvelope))]
 [JsonSerializable(typeof(CropWindowSpec))]
 [JsonSerializable(typeof(RearHairAuditResult))]
+[JsonSerializable(typeof(ExpressionKitAssemblyResult))]
+[JsonSerializable(typeof(OutfitSwapAssemblyResult))]
 [JsonSerializable(typeof(McpSplitLrResult))]
+[JsonSerializable(typeof(MeshQualityAuditReport))]
 public partial class McpJsonContext : JsonSerializerContext;

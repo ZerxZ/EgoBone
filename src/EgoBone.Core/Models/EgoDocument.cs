@@ -67,6 +67,8 @@ public sealed class EgoDocument
     public EgoHeadPose25Grid? HeadPoseGrid { get; set; }
     public List<EgoSpringChain> Springs { get; set; } = [];
     public List<EgoAnimation> Animations { get; set; } = [];
+    public List<EgoExpressionPreset> Expressions { get; set; } = [];
+    public List<EgoSkin> Skins { get; set; } = [];
     public Dictionary<string, string> Metadata { get; set; } = new(StringComparer.Ordinal);
 }
 
@@ -98,6 +100,8 @@ public sealed class EgoSlot
     public int ZOrder { get; set; }
     public EgoBlendMode BlendMode { get; set; } = EgoBlendMode.Normal;
     public string ColorHex { get; set; } = "FFFFFFFF";
+    public float[] MultiplyColor { get; set; } = [1f, 1f, 1f, 1f];
+    public float[] ScreenColor { get; set; } = [0f, 0f, 0f, 0f];
     public string? StencilMaskId { get; set; }
     public StencilMode StencilMode { get; set; } = StencilMode.None;
     public string FolderGroup { get; set; } = "Body";
@@ -236,4 +240,67 @@ public sealed class EgoKeyframe
     /// Normalized cubic Bezier handles [cx1, cy1, cx2, cy2] used when Curve == Bezier.
     /// </summary>
     public float[]? BezierHandles { get; set; }
+}
+
+/// <summary>
+/// Additive expression / sticker preset driving parameters, per-slot opacities,
+/// Cubism 5-style Multiply/Screen dynamic colors, and optional vector sticker overlay badges.
+/// </summary>
+public sealed class EgoExpressionPreset
+{
+    public required string Id { get; set; }
+    public required string Name { get; set; }
+    public Dictionary<string, float> ParameterOverrides { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, float> SlotOpacityOverrides { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, float[]> SlotMultiplyColors { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, float[]> SlotScreenColors { get; set; } = new(StringComparer.Ordinal);
+    public string? OverlayBadge { get; set; }
+}
+
+/// <summary>
+/// Spine-compatible outfit / appearance skin mapping slot IDs to alternate mesh attachments
+/// and optional per-slot Multiply/Screen palette overrides without re-rigging the skeleton.
+/// </summary>
+public sealed class EgoSkin
+{
+    public required string Id { get; set; }
+    public required string Name { get; set; }
+    public Dictionary<string, string> SlotAttachments { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, float[]> SlotMultiplyColors { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, float[]> SlotScreenColors { get; set; } = new(StringComparer.Ordinal);
+}
+
+/// <summary>
+/// Payload serialized inside an incremental .eskin (ESKN) hot-mountable outfit container.
+/// </summary>
+public sealed class EgoSkinPackage
+{
+    public required EgoSkin Skin { get; set; }
+    public string AtlasFormat { get; set; } = "webp";
+    public CanvasSize AtlasSize { get; set; } = new(1024, 1024);
+    public List<EgoMeshAttachment> Meshes { get; set; } = [];
+}
+
+/// <summary>
+/// Payload serialized inside a portable .eanim (EANI) cross-character animation container.
+/// </summary>
+public sealed class EgoAnimationPackage
+{
+    public CharacterFramingMode SourceFraming { get; set; } = CharacterFramingMode.FullBody;
+    public List<EgoAnimation> Animations { get; set; } = [];
+}
+
+/// <summary>
+/// Quantitative 9x9 pose grid mesh quality audit report detecting inverted (negative-area)
+/// triangles, degenerate collapses, and extreme aspect distortion prior to export.
+/// </summary>
+public sealed class MeshQualityAuditReport
+{
+    public bool Passed { get; set; } = true;
+    public int PosesEvaluated { get; set; }
+    public int MeshesEvaluated { get; set; }
+    public int InvertedTriangleCount { get; set; }
+    public int DegenerateTriangleCount { get; set; }
+    public float MaxStretchRatio { get; set; } = 1f;
+    public List<string> Findings { get; set; } = [];
 }

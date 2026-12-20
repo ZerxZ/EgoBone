@@ -14,14 +14,17 @@ TestResults/
 # Workspace task outputs & temporary rigs
 workspace/
 
-# Node / Web runtime
+# Node / Web runtime & Studio Preview vendor bundles
 runtimes/web/node_modules/
 runtimes/web/dist/
+runtimes/web/demo/vendor/
+runtimes/studio-preview/node_modules/
 
 # Proprietary third-party SDK binaries (never commit)
 *Live2DCubismCore*.dll
 *Live2DCubismCore*.so
 *Live2DCubismCore*.dylib
+*live2dcubismcore*.js
 *.moc3
 
 # IDE & OS files

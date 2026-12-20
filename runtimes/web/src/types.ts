@@ -38,6 +38,8 @@ export interface EgoSlot {
   attachmentName?: string | null;
   zOrder: number;
   blendMode: string;
+  multiplyColor?: EgoColor;
+  screenColor?: EgoColor;
   colorHex: string;
   stencilMaskId?: string | null;
   stencilMode: StencilMode;
@@ -116,6 +118,9 @@ export interface EgoDocument {
   parameters: EgoParameter[];
   headPoseGrid?: EgoHeadPose25Grid | null;
   springs: EgoSpringChain[];
+  expressions?: EgoExpressionPreset[];
+  skins?: EgoSkin[];
+  animations?: EgoAnimation[];
   metadata?: Record<string, string>;
 }
 
@@ -126,4 +131,78 @@ export interface ParsedEbonePackage {
   document: EgoDocument;
   atlasBytes: Uint8Array;
   checksumValid: boolean;
+}
+
+export type EgoColor = [number, number, number, number];
+export type OverlayBadge = "none" | "question" | "exclaim" | "heart" | "sparkle" | "sweat" | "zzz" | "anger";
+
+interface Palette {
+  id: string;
+  name: string;
+  slotMultiplyColors?: Record<string, EgoColor>;
+  slotScreenColors?: Record<string, EgoColor>;
+}
+
+export interface EgoExpressionPreset extends Palette {
+  parameterOverrides: Record<string, number>;
+  slotOpacityOverrides?: Record<string, number>;
+  overlayBadge?: OverlayBadge | null;
+}
+
+export interface EgoSkin extends Palette {
+  slotAttachments: Record<string, string>;
+}
+
+export interface EgoKeyframe {
+  timeSeconds: number;
+  valueX: number;
+  valueY: number;
+  curve: "Linear" | "Stepped" | "Bezier";
+  bezierHandles?: number[] | null;
+}
+
+export interface EgoTimeline {
+  targetId: string;
+  targetType: "Parameter" | "Rotate" | "Translate" | "Scale";
+  keyframes: EgoKeyframe[];
+}
+
+export interface EgoAnimation {
+  name: string;
+  durationSeconds: number;
+  loop: boolean;
+  timelines: EgoTimeline[];
+}
+
+export interface EgoSkinPackage {
+  skin: EgoSkin;
+  atlasFormat: string;
+  atlasSize: CanvasSize;
+  meshes: EgoMeshAttachment[];
+}
+
+export interface EgoAnimationPackage {
+  sourceFraming: CharacterFramingMode;
+  animations: EgoAnimation[];
+}
+
+interface IncrementalPackage {
+  version: number;
+  flags: number;
+  checksumValid: boolean;
+}
+
+export interface ParsedEskinPackage extends IncrementalPackage, EgoSkinPackage {
+  atlasMimeType: string;
+  atlasBytes: Uint8Array;
+}
+
+export interface ParsedEanimPackage extends IncrementalPackage, EgoAnimationPackage {}
+
+export interface StickerOptions {
+  size?: number;
+  bustCrop?: boolean;
+  whiteOutline?: boolean;
+  badge?: string | null;
+  backgroundHex?: string | null;
 }

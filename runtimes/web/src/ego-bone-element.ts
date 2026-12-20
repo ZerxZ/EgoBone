@@ -1,5 +1,5 @@
-import { loadEboneFromUrl } from "./ebone-parser.js";
-import type { ParsedEbonePackage } from "./types.js";
+import { parseEskinPackage, loadEboneFromUrl } from "./ebone-parser.js";
+import type { ParsedEskinPackage, StickerOptions, ParsedEbonePackage } from "./types.js";
 import { WebGL2EgoRenderer } from "./webgl2-renderer.js";
 
 /**
@@ -22,6 +22,26 @@ export class EgoBoneElement extends HTMLElement {
   private pointerActive = false;
   private fps = 60;
 
+  private zoomTarget = 1;
+  private zoom = 1;
+  private space = false;
+  private drag: { id: number; x: number; y: number } | null = null;
+  private resizeObserver = new ResizeObserver(() => this.resizeCanvas());
+
+  private readonly key = (e: KeyboardEvent) => {
+    if (
+      e.code !== "Space" ||
+      (e.type === "keydown" && e.target instanceof Element && e.target.closest("input,button,select,textarea"))
+    )
+      return;
+    this.space = e.type === "keydown";
+    if (this.space) e.preventDefault();
+  };
+  private readonly onBlur = () => {
+    this.space = false;
+    this.drag = null;
+  };
+
   constructor() {
     super();
     this.shadow = this.attachShadow({ mode: "open" });
@@ -29,10 +49,32 @@ export class EgoBoneElement extends HTMLElement {
     this.canvas.style.width = "100%";
     this.canvas.style.height = "100%";
     this.canvas.style.display = "block";
+    this.canvas.style.touchAction = "none";
+    this.canvas.oncontextmenu = (e) => e.preventDefault();
+    this.canvas.onwheel = (e) => {
+      e.preventDefault();
+      this.zoomTarget = Math.min(
+        2.5,
+        Math.max(0.4, this.zoomTarget * Math.exp(-e.deltaY * (e.deltaMode ? 0.04 : 0.0015))),
+      );
+    };
+    this.canvas.onpointerdown = (e) => {
+      if (!this.space && e.button !== 1 && e.button !== 2) return;
+      e.preventDefault();
+      this.canvas.setPointerCapture(e.pointerId);
+      this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    };
+    this.canvas.onlostpointercapture = () => {
+      this.drag = null;
+    };
     this.shadow.appendChild(this.canvas);
   }
 
   connectedCallback(): void {
+    this.resizeObserver.observe(this);
+    window.addEventListener("keydown", this.key);
+    window.addEventListener("keyup", this.key);
+    window.addEventListener("blur", this.onBlur);
     this.resizeCanvas();
     this.renderer = new WebGL2EgoRenderer(this.canvas);
     window.addEventListener("pointermove", this.onPointerMove);
@@ -46,6 +88,10 @@ export class EgoBoneElement extends HTMLElement {
   }
 
   disconnectedCallback(): void {
+    this.resizeObserver.disconnect();
+    window.removeEventListener("keydown", this.key);
+    window.removeEventListener("keyup", this.key);
+    window.removeEventListener("blur", this.onBlur);
     cancelAnimationFrame(this.rafId);
     window.removeEventListener("pointermove", this.onPointerMove);
     window.removeEventListener("resize", this.onResize);
@@ -65,15 +111,17 @@ export class EgoBoneElement extends HTMLElement {
   async loadSrc(url: string): Promise<void> {
     if (!this.renderer) return;
     const pkg = await loadEboneFromUrl(url);
-    this.loadedPackage = pkg;
     await this.renderer.load(pkg);
+    this.loadedPackage = pkg;
+    this.zoomTarget = this.zoom = 1;
+    this.pointerActive = false;
     this.dispatchEvent(
       new CustomEvent("egobone:loaded", {
         detail: {
           name: pkg.document.name,
           package: pkg,
         },
-      })
+      }),
     );
   }
 
@@ -93,11 +141,65 @@ export class EgoBoneElement extends HTMLElement {
   }
 
   setZoom(zoom: number): void {
-    this.renderer?.setZoom(zoom);
+    this.zoomTarget = this.zoom = Math.max(0.4, Math.min(2.5, zoom));
+    this.renderer?.setZoom(this.zoom);
   }
 
   setShowWireframe(enabled: boolean): void {
     this.renderer?.setShowWireframe(enabled);
+  }
+
+  setExpression(id: string | null, instant = false) {
+    this.renderer?.setExpression(id, instant);
+  }
+  playAnimation(name: string | null, loop?: boolean, instant = false) {
+    this.renderer?.playAnimation(name, loop, instant);
+  }
+  stopAnimation(instant = false) {
+    this.renderer?.stopAnimation(instant);
+  }
+  setAnimationSpeed(speed: number) {
+    this.renderer?.setAnimationSpeed(speed);
+  }
+  setAnimationLoop(loop: boolean) {
+    this.renderer?.setAnimationLoop(loop);
+  }
+  setSkin(id: string | null) {
+    this.renderer?.setSkin(id);
+  }
+  async mountSkinPackage(pkg: ParsedEskinPackage) {
+    if (!this.renderer) throw new Error("Element disconnected");
+    await this.renderer.mountSkinPackage(pkg);
+    return pkg.skin;
+  }
+  async loadSkinSrc(url: string) {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error("Skin HTTP " + response.status);
+    return this.mountSkinPackage(parseEskinPackage(await response.arrayBuffer()));
+  }
+  setPan(x: number, y: number) {
+    this.renderer?.setPan(x, y);
+  }
+  setCanvasRotation(deg: number) {
+    this.renderer?.setCanvasRotation(deg);
+  }
+  setSoloSlot(id: string | null) {
+    this.renderer?.setSoloSlot(id);
+  }
+  setSlotVisibility(id: string, visible: boolean) {
+    this.renderer?.setSlotVisibility(id, visible);
+  }
+  captureStickerDataUrl(options?: StickerOptions) {
+    if (!this.renderer) throw new Error("Element disconnected");
+    return this.renderer.captureStickerDataUrl(options);
+  }
+  getActiveState() {
+    return this.renderer?.getActiveState() ?? null;
+  }
+  restoreState(s: ReturnType<WebGL2EgoRenderer["getActiveState"]>) {
+    this.pointerActive = false;
+    this.zoomTarget = this.zoom = s.zoom;
+    this.renderer?.restoreState(s);
   }
 
   getLoadedPackage(): ParsedEbonePackage | null {
@@ -132,7 +234,20 @@ export class EgoBoneElement extends HTMLElement {
   }
 
   private readonly onPointerMove = (evt: PointerEvent): void => {
-    if (!this.hasAttribute("interactive")) return;
+    if (this.drag && this.drag.id === evt.pointerId) {
+      const state = this.getActiveState();
+      if (state) {
+        const scale = this.canvas.width / Math.max(1, this.clientWidth);
+        this.setPan(
+          state.panX + (evt.clientX - this.drag.x) * scale,
+          state.panY + (evt.clientY - this.drag.y) * scale,
+        );
+        this.drag.x = evt.clientX;
+        this.drag.y = evt.clientY;
+      }
+      return;
+    }
+    if (!this.hasAttribute("interactive") || !evt.composedPath().includes(this)) return;
     const rect = this.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
     const nx = ((evt.clientX - rect.left) / rect.width) * 2 - 1;
@@ -174,6 +289,12 @@ export class EgoBoneElement extends HTMLElement {
         this.renderer?.setParameter("ParamEyeBallY", this.currentLookY);
       }
 
+      if (this.zoom !== this.zoomTarget) {
+        this.zoom += (this.zoomTarget - this.zoom) * (1 - Math.exp(-18 * dt));
+        if (Math.abs(this.zoomTarget - this.zoom) < 0.0001) this.zoom = this.zoomTarget;
+        this.renderer?.setZoom(this.zoom);
+        this.dispatchEvent(new CustomEvent("egobone:zoom", { detail: this.zoom }));
+      }
       this.renderer?.renderFrame(dt);
       this.rafId = requestAnimationFrame(tick);
     };
