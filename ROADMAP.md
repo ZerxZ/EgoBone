@@ -59,9 +59,9 @@
 
 ---
 
-## 阶段二（P1 · v0.3）：一键换装、一键表情包与热更新闭环（核心特色能力）
+## 阶段二（P1 · v0.3）：一键换装、一键表情包、一键动画与热更新闭环（核心特色能力）
 
-> 目标：让已完成绑定的角色无需重新绑骨或重启客户端，即可实现“一键换装”、“一键批量出表情包”以及“开发期热重载 + 线上增量热更新”。
+> 目标：让已完成绑定的角色无需重新绑骨或重启客户端，即可实现“一键换装”、“一键批量出表情包”、“一键套用并导出动画”以及“开发期热重载 + 线上增量热更新”。
 
 ### 2.1 一键换装（Skins / `.eskin` 增量服装包 + 局部换装管线）
 - **核心设计**：
@@ -86,24 +86,39 @@
   - **可选 1 次调用“夸张五官差分扩展包”**：若需要原图没有的特殊五官（星星眼、蚊香眼、泪目、波浪嘴、O 型嘴），通过 1 次 `2×2` 绿幕拆层 + 眼/嘴框自动配准一次性生成 4 组差分部件，永久供所有表情包模板复用。
 - **验收标准**：单条 CLI 命令或桌面端点击一次按钮，10 秒内批量生成 16 张 `512×512` 透明静态表情 PNG（含总表）或动态循环 WebP/GIF，边缘无黑边/白边且构图居中统一。
 
-### 2.3 创作期实时热重载 & 运行时纯数据增量热更新（Hot-Reload & Hot-Patching）
+### 2.3 一键动画（预设动作库 + 跨角色重定向 `.eanim` + 多格式直出）
+- **核心设计**：
+  - **零 K 帧开箱即用动作模板库（`EgoAnimationPreset`）**：
+    - 按标准化 `BoneRole` 与相对骨长归一化编写程序化与关键帧动作模板，自动适配任意 `FullBody` / `CowboyShot` / `UpperBodyBust` 角色（半身/胸像自动跳过下肢轨道并保持 `BottomEdgePinned` 不穿帮）：
+      - **日常互动**：`idle_breath`（呼吸微晃）、`wave_hello`（挥手打招呼）、`nod_yes`（点头赞同）、`shake_no`（摇头拒绝）、`head_tilt_curious`（歪头卖萌）、`shy_fidget`（害羞晃身）、`cheer_jump`（欢呼雀跃）、`sleepy_doze`（打盹点头）。
+      - **游戏动作**：`walk_cycle` / `run_cycle`（无缝循环走跑 + 头发/裙摆/尾巴物理惯性联动）、`attack_slash` / `cast_spell`（前摇-爆发-收招三段贝塞尔打击感）、`hit_recoil`（受击后仰闪白）、`victory_pose`（胜利结算）。
+      - **口播与展示**：`talk_gestures`（语音节奏自动手势与微表情）、`camera_showcase`（多角度展示运镜 + 眨眼情绪轮播）。
+  - **独立动画包（`.eanim`）与跨角色重定向（Retargeting）**：
+    - 动画轨道与角色图片解耦，支持导出独立轻量 `.eanim` 动作包，一键套用到任意符合标准骨架的新角色；支持动作间 **Cross-Fade 平滑混融** 与 **物理惯性预热（Pre-roll）** 确保首尾无缝循环。
+    - 外部 AI Agent 可通过 MCP（`egobone_apply_animation_preset` / `egobone_compose_animation`）将分段脚本（如“挥手 1.5s → 歪头眨眼 1.0s → 回到待机”）确定性编排为贝塞尔关键帧曲线。
+  - **一键多格式交付（`egobone export animation` & 桌面端一键按钮）**：
+    - **游戏引擎轨道**：直接写入 `.ebone` `Animations[]` 与 Spine 3.8–4.3 原生 `animations` 块，在 Godot / WebGL2 中直接调用 `play("wave_hello")` 播放。
+    - **视频与透明素材**：复用 `EgoBone.Viewer`（WebView2 真 GPU 离屏渲染）一键输出 **60fps 透明序列帧 PNG、循环动态 WebP / GIF / APNG、以及带透明或纯色背景的 WebM / MP4 短视频**。
+- **验收标准**：对已绑定角色执行单条 CLI 命令或点击一次桌面按钮，即可在 3 秒内预览并写入完整可循环动作轨道，一键导出 60fps 透明序列帧或循环动画无首尾跳变、无物理穿帮。
+
+### 2.4 创作期实时热重载 & 运行时纯数据增量热更新（Hot-Reload & Hot-Patching）
 - **创作期实时热重载（Dev Hot-Reload）**：
   - 在 `EgoBone.Viewer`（Photino.NET）与 `runtimes/web` 中接入 `FileSystemWatcher` + WebMessage / SSE 变更推送。
   - 当外部画师修改任意图层 PNG、或 AI Agent 通过 CLI / MCP 调用 `egobone_edit_bone` / `egobone_restore` / `egobone_pack_ebone` 时，预览窗口**无需重启，自动保留当前镜头缩放、转头角度与参数状态并毫秒级热刷新**。
 - **线上运行时增量热更新（Runtime DLC Hot-Patching）**：
-  - **纯数据补丁清单（`manifest.json`）**：声明基础 `.ebone`、增量服装包 `.eskin` 与表情差分包 `.eexpr` 的版本号、SHA-256 摘要、字节大小、依赖关系与最低兼容 `egob_version`。
-  - **按需差分下载与原子热切换（Atomic Swap）**：WebGL2、Godot 4（C# / GDScript）与桌面端可在运行中动态拉取新服装/新表情/修复补丁；先在后台完成 SHA-256 与容器 CRC32 校验及新纹理异步解码，再在帧边界原子替换 GPU 资源，**切换过程零黑屏、零卡顿**。
-  - **安全回滚与审核友好**：热更新校验失败或格式不兼容时自动回退至上一已验证本地缓存版本；补丁包为 100% 纯几何/参数/图集数据，不含任何可执行脚本或原生二进制，天然符合各平台热更安全规范。
+  - **纯数据补丁清单（`manifest.json`）**：声明基础 `.ebone`、增量服装包 `.eskin`、表情差分包 `.eexpr` 与动作包 `.eanim` 的版本号、SHA-256 摘要、字节大小、依赖关系与最低兼容 `egob_version`。
+  - **按需差分下载与原子热切换（Atomic Swap）**：WebGL2、Godot 4（C# / GDScript）与桌面端可在运行中动态拉取新服装/新表情/新动作补丁；先在后台完成 SHA-256 与容器 CRC32 校验及新纹理异步解码，再在帧边界原子替换 GPU 资源，**切换过程零黑屏、零卡顿**。
+  - **安全回滚与审核友好**：热更新校验失败或格式不兼容时自动回退至上一已验证本地缓存版本；补丁包为 100% 纯几何/参数/动画/图集数据，不含任何可执行脚本或原生二进制，天然符合各平台热更安全规范。
 - **验收标准**：
   - 创作期：保存修改后的 `document.json` 或重新打包 `.ebone` 后，打开中的 `EgoBone.Viewer` 在 `< 300ms` 内自动刷新画面且不重置用户视角。
-  - 运行时：在运行中的 WebGL2 / Godot 演示场景中拉取新 `.eskin` / `.eexpr` 清单，实现不重启客户端即刻穿上新服装并使用新表情；故意注入损坏补丁包时自动拒绝并回滚至旧版本。
+  - 运行时：在运行中的 WebGL2 / Godot 演示场景中拉取新 `.eskin` / `.eexpr` / `.eanim` 清单，实现不重启客户端即刻穿上新服装、播放新动作并使用新表情；故意注入损坏补丁包时自动拒绝并回滚至旧版本。
 
-### 2.4 拆图流水线鲁棒性与 MCP 完整闭环
+### 2.5 拆图流水线鲁棒性与 MCP 完整闭环
 - **涉及模块**：`SourceIntakeAnalyzer.cs`、`Live2DBatchSplitToolkit.cs`、`LayerQaVerifier.cs`、`EgoBoneTools.cs`
 - **工作内容**：
   - 修复原图封闭白孔清理（结合外框泛洪与色度连通域识别），支持自动推荐色键背景色（绿 / 品红 / 蓝）及通用色度 Despill（支持穿绿衣角色）。
   - 在 `LayerQaVerifier` 中区分“前景可见区域 SSIM”与“整体轮廓 IoU”，消除原图杂物或封闭白孔造成的误报。
-  - 将 `slice-grid`、`assemble-4pass`、`continue-side-hair`、`compose-compare`、`plan-outfit`、`export-stickers` 及 `qa-snapshot` 全部补齐为标准 MCP 工具。
+  - 将 `slice-grid`、`assemble-4pass`、`continue-side-hair`、`compose-compare`、`plan-outfit`、`export-stickers`、`apply-animation`、`export-animation` 及 `qa-snapshot` 全部补齐为标准 MCP 工具。
 
 ---
 
@@ -125,11 +140,11 @@
 - **Setup / Animate 一键双模式**：Setup 模式专注调骨骼 Pivot、编辑三角网格、刷权重、配置 `EgoSkin` 与物理链；Animate 模式专注时间轴关键帧，互不误改绑定基态。
 - **跨属性约束映射（Cross-Property Constraints）与 Sliders**：借鉴 Spine 4.3，支持任意变换属性跨维度映射（如控制骨平移驱动旋转/缩放/显隐并支持范围钳位 Clamping），配合 2-Bone IK、Dopesheet 摄影表、智能句柄保持的贝塞尔曲线编辑器与洋葱皮残影（Onion Skin）。
 - **Pixels Mode（像素风对齐）**：提供像素风角色专属的整数坐标吸附与最近邻采样模式，避免像素立绘运动发糊。
-- **内置一键换装栏 & 一键表情包工坊**：右侧浮动抽屉内置「服装切换 / 混搭（`.eskin`）」、「热重载状态指示」与「表情包一键批量预览导出（`512×512` 透明 PNG / 动态 GIF / WebP / APNG）」。
+- **内置一键换装、一键动画与一键表情包工坊**：右侧浮动抽屉内置「服装切换 / 混搭（`.eskin`）」、「一键动作库与编排导出（`.eanim` / 60fps 序列帧 / WebM）」、「热重载状态指示」与「表情包一键批量预览导出（`512×512` 透明 PNG / 动态 GIF / WebP / APNG）」。
 
 ### 3.4 DragonBones 风格模板向导与一键多端交付
 - **骨架模板库**：提供全身人形、半身立绘、胸像 VTuber、兽耳/尾巴、Q 版二头身等开箱即用骨架模板，自动按轮廓拟合关节位置。
-- **事务写回与一键全平台导出**：所有工作台编辑均可安全写回 `document.json`（自动打 Checkpoint），支持一键打包 `.ebone` / `.eskin` / `.eexpr` 热更新包、Spine 3.8–4.3 与 Live2D 分层 `.psd`。
+- **事务写回与一键全平台导出**：所有工作台编辑均可安全写回 `document.json`（自动打 Checkpoint），支持一键打包 `.ebone` / `.eskin` / `.eexpr` / `.eanim` 热更新包、Spine 3.8–4.3 与 Live2D 分层 `.psd`。
 
 ---
 
@@ -160,7 +175,7 @@
 
 ## 推荐执行顺序
 
-1. **v0.2 精简先导**：先补齐 **表情差分数据结构 + 口型套件**（让脸先能做出开心/委屈/震惊/闭眼/张嘴）。
-2. **落地创作期热重载 +「一键表情包」导出器**：先给 `EgoBone.Viewer` 加上 `FileSystemWatcher` 热重载，再利用现成 WebView2 GPU 离屏能力快速落地透明静态 & 动态表情包批量导出。
-3. **落地「一键换装（`EgoSkin` + `.eskin`）」与运行时热更新清单（`manifest.json` + Atomic Swap）**：让角色在同套骨架上无限换装，并支持 Web / Godot / 桌面端运行中增量热更服装与表情补丁。
+1. **v0.2 精简先导**：先补齐 **表情差分数据结构 + 口型套件 + Multiply/Screen 动态染色**（让脸先能做出开心/委屈/震惊/闭眼/张嘴与光影情绪）。
+2. **落地创作期热重载 +「一键表情包」与「一键动画」导出器**：先给 `EgoBone.Viewer` 加上 `FileSystemWatcher` 热重载，再利用现成 WebView2 GPU 离屏能力快速落地预设动作库（`.eanim`）、透明静态/动态表情包与 60fps 动画序列帧/视频一键导出。
+3. **落地「一键换装（`EgoSkin` + `.eskin`）」与运行时热更新清单（`manifest.json` + Atomic Swap）**：让角色在同套骨架上无限换装，并支持 Web / Godot / 桌面端运行中增量热更服装、表情与动作补丁。
 4. **同步补齐 GitHub Actions CI、3/4 侧脸 4×4 贝塞尔网格与多引擎实机 Demo**，持续夯实底层画质与工程稳定性。
