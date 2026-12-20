@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net8.0</TargetFrameworks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>EgoBone.Live2D.CubismInterop</RootNamespace>
+    <AssemblyName>EgoBone.Live2D.CubismInterop</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\EgoBone.Core\EgoBone.Core.csproj" />
+  </ItemGroup>
+</Project>

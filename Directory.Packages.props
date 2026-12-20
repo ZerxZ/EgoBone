@@ -1,0 +1,29 @@
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Graphics, Vision, Geometry & SIMD (MIT / Apache-2.0 only) -->
+    <PackageVersion Include="SkiaSharp" Version="3.119.4" />
+    <PackageVersion Include="OpenCvSharp4" Version="4.14.0.20261127" />
+    <PackageVersion Include="OpenCvSharp4.runtime.win" Version="4.14.0.20261127" />
+    <PackageVersion Include="Delaunator" Version="1.0.11" />
+    <PackageVersion Include="System.Numerics.Tensors" Version="10.0.16" />
+
+    <!-- Godot 4.3+ C# Bindings (MIT) -->
+    <PackageVersion Include="GodotSharp" Version="4.4.1" />
+
+    <!-- MCP, Hosting, CLI & Zero-Alloc LINQ (MIT / Apache-2.0) -->
+    <PackageVersion Include="ModelContextProtocol" Version="2.5.0" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
+    <PackageVersion Include="ConsoleAppFramework" Version="5.8.1" />
+    <PackageVersion Include="ZLinq" Version="1.6.1" />
+
+    <!-- Desktop WebView Host (Apache-2.0) -->
+    <PackageVersion Include="Photino.NET" Version="4.0.16" />
+
+    <!-- Testing (MIT) -->
+    <PackageVersion Include="TUnit" Version="1.95.8" />
+  </ItemGroup>
+</Project>

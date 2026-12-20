@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/EgoBone.Core/EgoBone.Core.csproj" />
+    <Project Path="src/EgoBone.Exporters.Spine/EgoBone.Exporters.Spine.csproj" />
+    <Project Path="src/EgoBone.Exporters.Live2D/EgoBone.Exporters.Live2D.csproj" />
+    <Project Path="src/EgoBone.Live2D.CubismInterop/EgoBone.Live2D.CubismInterop.csproj" />
+    <Project Path="src/EgoBone.Godot/EgoBone.Godot.csproj" />
+    <Project Path="src/EgoBone.Mcp/EgoBone.Mcp.csproj" />
+    <Project Path="src/EgoBone.Cli/EgoBone.Cli.csproj" />
+    <Project Path="src/EgoBone.Viewer/EgoBone.Viewer.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/EgoBone.Tests/EgoBone.Tests.csproj" />
+  </Folder>
+</Solution>

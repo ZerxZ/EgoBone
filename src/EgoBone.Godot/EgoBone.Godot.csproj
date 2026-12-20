@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net8.0</TargetFrameworks>
+    <RootNamespace>EgoBone.Godot</RootNamespace>
+    <AssemblyName>EgoBone.Godot</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="GodotSharp" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\EgoBone.Core\EgoBone.Core.csproj" />
+    <ProjectReference Include="..\EgoBone.Live2D.CubismInterop\EgoBone.Live2D.CubismInterop.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EgoBone WebGL2 Micro-Runtime — Live Preview</title>
+  <style>
+    :root {
+      --bg: #0c0e1a;
+      --panel: #15192e;
+      --panel-border: #283058;
+      --accent: #9b7bff;
+      --accent-2: #5ce1e6;
+      --text: #eef1ff;
+      --muted: #98a2c8;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: radial-gradient(circle at 28% 20%, #1d2244 0%, var(--bg) 68%);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    .app {
+      display: grid;
+      grid-template-columns: minmax(340px, 1fr) 320px;
+      height: 100vh;
+      gap: 16px;
+      padding: 16px;
+    }
+    @media (max-width: 820px) {
+      .app { grid-template-columns: 1fr; grid-template-rows: 65vh auto; height: auto; }
+    }
+    .stage {
+      position: relative;
+      border-radius: 16px;
+      border: 1px solid var(--panel-border);
+      background:
+        radial-gradient(circle at 50% 35%, rgba(155, 123, 255, 0.16), transparent 60%),
+        linear-gradient(180deg, rgba(255,255,255,0.03), rgba(0,0,0,0.22));
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .stage::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px);
+      background-size: 32px 32px;
+      pointer-events: none;
+    }
+    ego-bone {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .badge {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      z-index: 2;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      background: rgba(12, 14, 26, 0.78);
+      border: 1px solid var(--panel-border);
+      color: var(--accent-2);
+      backdrop-filter: blur(8px);
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: 16px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      overflow-y: auto;
+    }
+    h1 {
+      margin: 0;
+      font-size: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .pill {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: rgba(155, 123, 255, 0.18);
+      color: #c8b6ff;
+      border: 1px solid rgba(155, 123, 255, 0.35);
+    }
+    .subtitle { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+    .section {
+      border-top: 1px solid rgba(255,255,255,0.07);
+      padding-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .section-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      font-weight: 700;
+    }
+    .control {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 13px;
+    }
+    .control-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .val {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      color: var(--accent-2);
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .toggles {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 13px;
+    }
+    label.toggle {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .stat {
+      background: rgba(12, 14, 26, 0.55);
+      border: 1px solid rgba(255,255,255,0.06);
+      border-radius: 10px;
+      padding: 8px 10px;
+    }
+    .stat-k { font-size: 11px; color: var(--muted); }
+    .stat-v { font-size: 14px; font-weight: 700; margin-top: 2px; font-family: ui-monospace, monospace; }
+    .btn-row { display: flex; gap: 8px; }
+    button {
+      flex: 1;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--panel-border);
+      background: rgba(155, 123, 255, 0.16);
+      color: var(--text);
+      font-weight: 600;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button:hover { background: rgba(155, 123, 255, 0.28); }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <main class="stage">
+      <div class="badge" id="statusBadge">Loading gemini_chan.ebone...</div>
+      <ego-bone id="puppet" src="/character.ebone" interactive></ego-bone>
+    </main>
+
+    <aside class="panel">
+      <div>
+        <h1>EgoBone WebGL2 <span class="pill">Zero-Dep</span></h1>
+        <p class="subtitle">Native &lt;ego-bone&gt; Web Component • EGOB v1 + XPBD + 25-Pose</p>
+      </div>
+
+      <div class="section">
+        <div class="section-title">Rig Controls</div>
+        <div class="toggles">
+          <label class="toggle">
+            <span>Mouse Look-At Tracking</span>
+            <input type="checkbox" id="chkTrack" checked />
+          </label>
+          <label class="toggle">
+            <span>Delaunator Mesh Wireframe</span>
+            <input type="checkbox" id="chkWireframe" />
+          </label>
+        </div>
+
+        <div class="control">
+          <div class="control-row"><span>ParamAngleX (Yaw)</span><span class="val" id="valAngleX">0°</span></div>
+          <input type="range" id="rngAngleX" min="-30" max="30" step="0.5" value="0" />
+        </div>
+
+        <div class="control">
+          <div class="control-row"><span>ParamAngleY (Pitch)</span><span class="val" id="valAngleY">0°</span></div>
+          <input type="range" id="rngAngleY" min="-30" max="30" step="0.5" value="0" />
+        </div>
+
+        <div class="control">
+          <div class="control-row"><span>ParamBreath</span><span class="val" id="valBreath">1.0</span></div>
+          <input type="range" id="rngBreath" min="0" max="2" step="0.05" value="1.0" />
+        </div>
+
+        <div class="control">
+          <div class="control-row"><span>XPBD Wind Force</span><span class="val" id="valWind">25</span></div>
+          <input type="range" id="rngWind" min="0" max="120" step="1" value="25" />
+        </div>
+
+        <div class="control">
+          <div class="control-row"><span>Zoom</span><span class="val" id="valZoom">1.00x</span></div>
+          <input type="range" id="rngZoom" min="0.5" max="2.0" step="0.05" value="1.0" />
+        </div>
+
+        <div class="btn-row">
+          <button id="btnOpenFile">Open .ebone...</button>
+          <button id="btnReset">Reset Pose</button>
+          <button id="btnDemoSwing">Demo Turn</button>
+        </div>
+        <input type="file" id="fileInput" accept=".ebone" style="display:none" />
+      </div>
+
+      <div class="section">
+        <div class="section-title">Package Telemetry (.ebone)</div>
+        <div class="stats">
+          <div class="stat"><div class="stat-k">Character</div><div class="stat-v" id="stName">—</div></div>
+          <div class="stat"><div class="stat-k">CRC32 / Format</div><div class="stat-v" id="stCrc">—</div></div>
+          <div class="stat"><div class="stat-k">Canvas / Framing</div><div class="stat-v" id="stCanvas">—</div></div>
+          <div class="stat"><div class="stat-k">Bones / Meshes</div><div class="stat-v" id="stRig">—</div></div>
+          <div class="stat"><div class="stat-k">Params / Springs</div><div class="stat-v" id="stParams">—</div></div>
+          <div class="stat"><div class="stat-k">Live FPS</div><div class="stat-v" id="stFps">—</div></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <script type="module">
+    import { registerEgoBoneElement } from "/dist/index.js";
+    registerEgoBoneElement();
+
+    const puppet = document.getElementById("puppet");
+    const badge = document.getElementById("statusBadge");
+    const chkTrack = document.getElementById("chkTrack");
+    const chkWireframe = document.getElementById("chkWireframe");
+    const rngAngleX = document.getElementById("rngAngleX");
+    const rngAngleY = document.getElementById("rngAngleY");
+    const rngBreath = document.getElementById("rngBreath");
+    const rngWind = document.getElementById("rngWind");
+    const rngZoom = document.getElementById("rngZoom");
+    const fileInput = document.getElementById("fileInput");
+
+    // Photino.NET native desktop host bridge (falls back to browser file picker outside Photino)
+    if (window.external && typeof window.external.receiveMessage === "function") {
+      window.external.receiveMessage((msg) => {
+        if (msg === "reload-ebone") {
+          badge.textContent = "Reloading .ebone...";
+          puppet.loadSrc(`/character.ebone?t=${Date.now()}`);
+        }
+      });
+    }
+
+    document.getElementById("btnOpenFile").addEventListener("click", () => {
+      if (window.external && typeof window.external.sendMessage === "function") {
+        window.external.sendMessage("open-file");
+      } else {
+        fileInput.click();
+      }
+    });
+
+    fileInput.addEventListener("change", () => {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+      const blobUrl = URL.createObjectURL(file);
+      puppet.loadSrc(blobUrl);
+    });
+
+    puppet.addEventListener("egobone:loaded", (ev) => {
+      const pkg = ev.detail.package;
+      const d = pkg.document;
+      badge.textContent = `WebGL2 Live • ${d.name}.ebone (${(pkg.atlasBytes.byteLength / 1024).toFixed(0)} KB ${d.atlasFormat.toUpperCase()})`;
+      document.getElementById("stName").textContent = d.name;
+      document.getElementById("stCrc").textContent = `${pkg.checksumValid ? "OK" : "FAIL"} / ${d.atlasFormat}`;
+      document.getElementById("stCanvas").textContent = `${d.canvas.width}x${d.canvas.height}`;
+      document.getElementById("stRig").textContent = `${d.bones.length}B / ${d.meshes.length}M`;
+      document.getElementById("stParams").textContent = `${d.parameters.length}P / ${d.springs.length}S`;
+
+      // Apply optional URL pose parameters for automated visual QA verification
+      const q = new URLSearchParams(window.location.search);
+      if (q.has("angleX") || q.has("angleY") || q.has("eyeOpen") || q.has("zoom")) {
+        chkTrack.checked = false;
+        puppet.removeAttribute("interactive");
+        if (q.has("angleX")) {
+          const ax = Number(q.get("angleX"));
+          rngAngleX.value = String(ax);
+          document.getElementById("valAngleX").textContent = `${ax.toFixed(1)}°`;
+          puppet.setParameter("ParamAngleX", ax);
+          puppet.setParameter("ParamEyeBallX", Math.max(-1, Math.min(1, ax / 32)));
+        }
+        if (q.has("angleY")) {
+          const ay = Number(q.get("angleY"));
+          rngAngleY.value = String(ay);
+          document.getElementById("valAngleY").textContent = `${ay.toFixed(1)}°`;
+          puppet.setParameter("ParamAngleY", ay);
+          puppet.setParameter("ParamEyeBallY", Math.max(-1, Math.min(1, ay / 32)));
+        }
+        if (q.has("eyeOpen")) {
+          const eo = Number(q.get("eyeOpen"));
+          puppet.setParameter("ParamEyeLOpen", eo);
+          puppet.setParameter("ParamEyeROpen", eo);
+        }
+        if (q.has("wind")) {
+          const w = Number(q.get("wind"));
+          rngWind.value = String(w);
+          document.getElementById("valWind").textContent = String(w);
+          puppet.setWindStrength(w);
+        }
+        if (q.has("zoom")) {
+          const z = Number(q.get("zoom"));
+          rngZoom.value = String(z);
+          document.getElementById("valZoom").textContent = `${z.toFixed(2)}x`;
+          puppet.setZoom(z);
+        }
+      }
+
+      // Built-in Photino.NET WebView2 automated visual-QA snapshot sequence (?debugSnapshot=1)
+      if (q.get("debugSnapshot") === "1" && window.external && typeof window.external.sendMessage === "function") {
+        chkTrack.checked = false;
+        puppet.removeAttribute("interactive");
+        const poses = [
+          { name: "01_neutral", ax: 0, ay: 0, eo: 1.0, wind: 0, zoom: 1.0 },
+          { name: "02_right_down_23_7", ax: 23.7, ay: -10.1, eo: 1.0, wind: 0, zoom: 1.0 },
+          { name: "03_left_up_neg24", ax: -24.0, ay: 10.0, eo: 1.0, wind: 0, zoom: 1.0 },
+          { name: "04_blink_closed", ax: 8.0, ay: -2.0, eo: 0.0, wind: 0, zoom: 1.0 },
+        ];
+        const nextFrame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        (async () => {
+          for (const p of poses) {
+            puppet.setWindStrength(p.wind);
+            puppet.setZoom(p.zoom);
+            puppet.setParameter("ParamBreath", 0);
+            puppet.setParameter("ParamAngleX", p.ax);
+            puppet.setParameter("ParamAngleY", p.ay);
+            puppet.setParameter("ParamEyeBallX", Math.max(-1, Math.min(1, p.ax / 34)));
+            puppet.setParameter("ParamEyeBallY", Math.max(-1, Math.min(1, p.ay / 34)));
+            puppet.setParameter("ParamEyeLOpen", p.eo);
+            puppet.setParameter("ParamEyeROpen", p.eo);
+            await nextFrame();
+            const dataUrl = puppet.captureSnapshotDataUrl("#181a28");
+            const b64 = dataUrl.split(",")[1] || "";
+            window.external.sendMessage(`snapshot:${p.name}:${b64}`);
+          }
+          window.external.sendMessage("snapshot-done");
+        })();
+      }
+    });
+
+    chkTrack.addEventListener("change", () => {
+      if (chkTrack.checked) puppet.setAttribute("interactive", "");
+      else puppet.removeAttribute("interactive");
+    });
+
+    chkWireframe.addEventListener("change", () => {
+      puppet.setShowWireframe(chkWireframe.checked);
+    });
+
+    rngAngleX.addEventListener("input", () => {
+      chkTrack.checked = false;
+      puppet.removeAttribute("interactive");
+      const v = Number(rngAngleX.value);
+      document.getElementById("valAngleX").textContent = `${v.toFixed(1)}°`;
+      puppet.setParameter("ParamAngleX", v);
+      puppet.setParameter("ParamEyeBallX", Math.max(-1, Math.min(1, v / 34)));
+    });
+
+    rngAngleY.addEventListener("input", () => {
+      chkTrack.checked = false;
+      puppet.removeAttribute("interactive");
+      const v = Number(rngAngleY.value);
+      document.getElementById("valAngleY").textContent = `${v.toFixed(1)}°`;
+      puppet.setParameter("ParamAngleY", v);
+      puppet.setParameter("ParamEyeBallY", Math.max(-1, Math.min(1, v / 34)));
+    });
+
+    rngBreath.addEventListener("input", () => {
+      const v = Number(rngBreath.value);
+      document.getElementById("valBreath").textContent = v.toFixed(2);
+      puppet.setParameter("ParamBreath", v);
+    });
+
+    rngWind.addEventListener("input", () => {
+      const v = Number(rngWind.value);
+      document.getElementById("valWind").textContent = String(v);
+      puppet.setWindStrength(v);
+    });
+
+    rngZoom.addEventListener("input", () => {
+      const v = Number(rngZoom.value);
+      document.getElementById("valZoom").textContent = `${v.toFixed(2)}x`;
+      puppet.setZoom(v);
+    });
+
+    document.getElementById("btnReset").addEventListener("click", () => {
+      rngAngleX.value = "0";
+      rngAngleY.value = "0";
+      rngBreath.value = "1.0";
+      rngWind.value = "25";
+      rngZoom.value = "1.0";
+      document.getElementById("valAngleX").textContent = "0°";
+      document.getElementById("valAngleY").textContent = "0°";
+      document.getElementById("valBreath").textContent = "1.00";
+      document.getElementById("valWind").textContent = "25";
+      document.getElementById("valZoom").textContent = "1.00x";
+      puppet.setParameter("ParamAngleX", 0);
+      puppet.setParameter("ParamAngleY", 0);
+      puppet.setParameter("ParamBreath", 1.0);
+      puppet.setWindStrength(25);
+      puppet.setZoom(1.0);
+      chkWireframe.checked = false;
+      puppet.setShowWireframe(false);
+    });
+
+    let demoTimer = 0;
+    document.getElementById("btnDemoSwing").addEventListener("click", () => {
+      if (demoTimer) {
+        clearInterval(demoTimer);
+        demoTimer = 0;
+        return;
+      }
+      chkTrack.checked = false;
+      puppet.removeAttribute("interactive");
+      let t = 0;
+      demoTimer = setInterval(() => {
+        t += 0.08;
+        const ax = Math.sin(t) * 26;
+        const ay = Math.cos(t * 0.7) * 14;
+        rngAngleX.value = ax.toFixed(1);
+        rngAngleY.value = ay.toFixed(1);
+        document.getElementById("valAngleX").textContent = `${ax.toFixed(1)}°`;
+        document.getElementById("valAngleY").textContent = `${ay.toFixed(1)}°`;
+        puppet.setParameter("ParamAngleX", ax);
+        puppet.setParameter("ParamAngleY", ay);
+      }, 33);
+    });
+
+    setInterval(() => {
+      document.getElementById("stFps").textContent = `${Math.round(puppet.getFps())} fps`;
+    }, 350);
+  </script>
+</body>
+</html>

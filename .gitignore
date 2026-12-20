@@ -1,0 +1,31 @@
+# .NET build artifacts
+bin/
+obj/
+*.user
+*.suo
+*.cache
+TestResults/
+*.trx
+*.coverage
+
+# Reference repositories cloned locally for clean-room study (never commit)
+.external/
+
+# Workspace task outputs & temporary rigs
+workspace/
+
+# Node / Web runtime
+runtimes/web/node_modules/
+runtimes/web/dist/
+
+# Proprietary third-party SDK binaries (never commit)
+*Live2DCubismCore*.dll
+*Live2DCubismCore*.so
+*Live2DCubismCore*.dylib
+*.moc3
+
+# IDE & OS files
+.vs/
+.idea/
+.DS_Store
+Thumbs.db

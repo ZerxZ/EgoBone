@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsAotCompatible>true</IsAotCompatible>
+    <RootNamespace>EgoBone.Mcp</RootNamespace>
+    <AssemblyName>EgoBone.Mcp</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ModelContextProtocol" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\EgoBone.Core\EgoBone.Core.csproj" />
+    <ProjectReference Include="..\EgoBone.Exporters.Spine\EgoBone.Exporters.Spine.csproj" />
+    <ProjectReference Include="..\EgoBone.Exporters.Live2D\EgoBone.Exporters.Live2D.csproj" />
+  </ItemGroup>
+</Project>

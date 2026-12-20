@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "egobone": {
+      "command": "./bin/mcp/EgoBone.Mcp",
+      "args": ["--stdio"],
+      "env": {
+        "EGOBONE_WORKSPACE": "./workspace"
+      }
+    }
+  }
+}

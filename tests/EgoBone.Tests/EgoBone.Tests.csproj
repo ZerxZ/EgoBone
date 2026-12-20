@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net8.0</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
+    <RootNamespace>EgoBone.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="TUnit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\EgoBone.Core\EgoBone.Core.csproj" />
+    <ProjectReference Include="..\..\src\EgoBone.Exporters.Spine\EgoBone.Exporters.Spine.csproj" />
+    <ProjectReference Include="..\..\src\EgoBone.Exporters.Live2D\EgoBone.Exporters.Live2D.csproj" />
+    <ProjectReference Include="..\..\src\EgoBone.Live2D.CubismInterop\EgoBone.Live2D.CubismInterop.csproj" />
+    <ProjectReference Include="..\..\src\EgoBone.Godot\EgoBone.Godot.csproj" />
+  </ItemGroup>
+</Project>

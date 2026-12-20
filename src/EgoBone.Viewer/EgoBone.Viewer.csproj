@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>EgoBone.Viewer</RootNamespace>
+    <AssemblyName>EgoBone.Viewer</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Photino.NET" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\EgoBone.Core\EgoBone.Core.csproj" />
+  </ItemGroup>
+
+  <!-- Bundle zero-dependency compiled WebGL2 runtime + viewer UI into wwwroot/ -->
+  <ItemGroup>
+    <Content Include="..\..\runtimes\web\dist\*.js" Link="wwwroot\dist\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\runtimes\web\demo\index.html" Link="wwwroot\demo\index.html" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
